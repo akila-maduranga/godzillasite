@@ -8,7 +8,7 @@ import { isAdmin } from '../../lib/server/auth.js';
 import { eqNum, eqStr, safeUrl, clean, intIn } from '../../lib/server/inputs.js';
 
 const TABLES = { project: 'portfolio_projects', logo: 'client_logos', testimonial: 'testimonials' };
-const PROJECT_CATEGORIES = ['graphic', 'logo', 'web', 'other'];
+const PROJECT_CATEGORIES = ['graphic', 'logo', 'web', 'social', 'content', 'branding', 'video', 'marketing', 'other'];
 
 // only rows the public may see; inactive ones must never leak through the API
 const ACTIVE_ONLY = {
@@ -64,7 +64,7 @@ async function portfolio(req, res) {
       if (!id || !p.title) return bad(res, 400, 'id and title are required');
       if (!/^[a-z0-9-]{1,80}$/.test(id)) return bad(res, 400, 'id must be 1-80 chars of a-z, 0-9 and dashes');
       try {
-        const rows = await supa('portfolio_projects', { method: 'POST', body: [projectFields(p, id)] });
+        const rows = await supa('portfolio_projects', { method: 'POST', body: [{ ...projectFields(p, id), active: p.active !== false }] });
         return json(res, 201, rows[0]);
       } catch (e) {
         if (e.status === 409) return bad(res, 409, 'A project with that id already exists');
@@ -74,13 +74,13 @@ async function portfolio(req, res) {
     if (b.kind === 'logo') {
       const l = b.logo || {};
       if (!l.name) return bad(res, 400, 'name is required');
-      const rows = await supa('client_logos', { method: 'POST', body: [logoFields(l)] });
+      const rows = await supa('client_logos', { method: 'POST', body: [{ ...logoFields(l), active: l.active !== false }] });
       return json(res, 201, rows[0]);
     }
     if (b.kind === 'testimonial') {
       const t = b.testimonial || {};
       if (!t.quote || !t.author) return bad(res, 400, 'quote and author are required');
-      const rows = await supa('testimonials', { method: 'POST', body: [testimonialFields(t)] });
+      const rows = await supa('testimonials', { method: 'POST', body: [{ ...testimonialFields(t), active: t.active !== false }] });
       return json(res, 201, rows[0]);
     }
     return bad(res, 400, "kind must be 'project' | 'logo' | 'testimonial' | 'delete'");

@@ -2,7 +2,9 @@
    browser (js/site.js). Everything rendered here comes from the database
    (admin-editable text), so every value goes through esc()/safeUrl(). */
 
-const CATEGORIES = { graphic: 'Graphic Design', logo: 'Logo Design', web: 'Web Management', other: 'Other' };
+const CATEGORIES = { graphic: 'Graphic Design', logo: 'Logo Design', web: 'Web Management',
+  social: 'Social Media Management', content: 'Content Creation', branding: 'Branding & Identity',
+  video: 'Video & Motion', marketing: 'Ads & Marketing', other: 'Other' };
 
 const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
@@ -33,7 +35,8 @@ function unitPrice(p, qty, packageMode) {
 
 function tierFor(p, qty) {
   const tiers = (p.pricing && p.pricing.tiers) || [];
-  return [...tiers].reverse().find(t => qty <= t.items) || tiers[0] || null;
+  // the first (smallest) tier whose cap covers the quantity
+  return tiers.find(t => qty <= (Number(t.items) || 0)) || tiers[tiers.length - 1] || null;
 }
 
 function lineTotal(p, qty, packageMode) {
@@ -59,19 +62,28 @@ function iconSvg(name, icons) {
   return svg ? `<span class="text-peri">${svg}</span>` : '';
 }
 
-function qtyControlHTML(p, e) {
+function qtyControlHTML(p, e, icons) {
   const { qty, max, tiered } = qtyBounds(p);
+  const svgMinus = (icons && icons.minus) || '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-minus h-4 w-4" aria-hidden="true"><path d="M5 12h14"></path></svg>';
+  const svgPlus = (icons && icons.plus) || '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-plus h-4 w-4" aria-hidden="true"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg>';
   if (tiered && (p.pricing.tiers || []).length) {
     const opts = p.pricing.tiers.map(t =>
       `<option value="${Number(t.items) || 0}"${Number(t.items) === qty ? ' selected' : ''}>${e(t.label || `Up to ${t.items} items`)}</option>`).join('');
     return `<select class="gc-tier" aria-label="${e(p.name)} package size">${opts}</select>`;
   }
   return `<div role="group" aria-label="${e(p.name)} quantity" class="inline-flex items-center gap-0.5 rounded-xl border border-white/10 bg-white/[0.04] p-0.5">
-      <button type="button" class="gc-dec flex h-11 w-11 items-center justify-center rounded-lg text-white/70 transition-colors duration-200 hover:bg-white/8 hover:text-white" aria-label="Decrease ${e(p.name)} quantity">−</button>
+      <button type="button" class="gc-dec flex h-11 w-11 items-center justify-center rounded-lg text-white/70 transition-colors duration-200 hover:bg-white/8 hover:text-white disabled:cursor-not-allowed disabled:opacity-30" aria-label="Decrease ${e(p.name)} quantity">${svgMinus}</button>
       <span aria-live="polite" class="gc-qty min-w-9 text-center text-sm font-semibold tabular-nums text-white">${qty}</span>
-      <button type="button" class="gc-inc flex h-11 w-11 items-center justify-center rounded-lg text-white/70 transition-colors duration-200 hover:bg-white/8 hover:text-white" aria-label="Increase ${e(p.name)} quantity">+</button>
+      <button type="button" class="gc-inc flex h-11 w-11 items-center justify-center rounded-lg text-white/70 transition-colors duration-200 hover:bg-white/8 hover:text-white disabled:cursor-not-allowed disabled:opacity-30" aria-label="Increase ${e(p.name)} quantity">${svgPlus}</button>
     </div>`;
 }
+
+// flat products that are one-off purchases (no packageRate, qty locked to 1)
+// render without a stepper, exactly like "Digital Business Card" on the
+// reference site
+// all flat products on the reference render without a stepper: quantity is
+// always 1 (the card shows only price + bundle line + Add button)
+const isOneOff = p => (p.pricing || {}).kind === 'flat';
 
 function cardHTML(p, opts = {}) {
   const { currency = 'LKR', usdRate = 305, icons = {} } = opts;
@@ -80,13 +92,72 @@ function cardHTML(p, opts = {}) {
   const m = n => money(n, currency, usdRate);
   const { qty, max } = qtyBounds(p);
   const tiered = pr.kind === 'tiered';
+  const oneOff = isOneOff(p);
   const firstTier = tiered ? (pr.tiers || [])[0] : null;
-  const priceMain = tiered ? `${m(firstTier ? firstTier.standard : 0)}+` : m(pr.standard);
+  // reference shows the default-quantity line total as the headline price for
+  // unit products (carousel: 5 pages -> Rs. 3,250) and the flat standard price
+  const priceMain = tiered ? `${m(firstTier ? firstTier.standard : 0)}+`
+    : pr.kind === 'unit' ? m(lineTotal(p, qty, false)) : m(pr.standard);
   const per = pr.kind === 'unit'
     ? `${m(pr.standard)} per ${e(pr.unit)}${pr.bulkRate != null ? ` · bulk ${m(pr.bulkRate)} from ${e(pr.bulkMin)}` : ''}`
     : '';
-  const save = pr.packageRate != null && pr.standard ? Math.round((1 - pr.packageRate / pr.standard) * 100) : 0;
+  const save = tiered
+    ? (firstTier && firstTier.packageRate != null ? Math.round((1 - firstTier.packageRate / firstTier.standard) * 100) : 0)
+    : pr.packageRate != null && pr.standard ? Math.round((1 - pr.packageRate / pr.standard) * 100) : 0;
   const category = CATEGORIES[p.category] || 'Service';
+  // bundle line — reference wording per pricing kind
+  const bundleLine = pr.packageRate == null ? '' :
+    pr.kind === 'unit'
+      ? `<p class="gc-pkg mt-2 flex items-center gap-1.5 text-[11px] font-medium text-peri/80">${(icons && icons.lock) || ''}${m(pr.packageRate)} per ${e(pr.unit)} when bundled</p>`
+      : `<p class="gc-pkg mt-2 flex items-center gap-1.5 text-[11px] font-medium text-peri/80">${(icons && icons.lock) || ''}${m(pr.packageRate)} when bundled with another service</p>`;
+  const svgPlus = (icons && icons.plus) || '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-plus h-4 w-4" aria-hidden="true"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg>';
+  const lockIcon = (icons && icons.lock) || '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-lock h-3 w-3 shrink-0" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>';
+  const pctIcon = (icons && icons['badge-percent']) || '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-badge-percent h-3 w-3" aria-hidden="true"><path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"></path><path d="m15 9-6 6"></path><path d="M9 9h.01"></path><path d="M15 15h.01"></path></svg>';
+
+  // ---- tiered card: catalog setup, mirrors the reference layout ----
+  if (tiered) {
+    const tiers = pr.tiers || [];
+    const cur = tierFor(p, qty) || tiers[0];
+    const includes = (pr.includes || []).map(i => `<li class="flex items-center gap-1.5 text-[11px] leading-relaxed text-mist/70">${(icons && icons.check) || '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-check mt-0.5 h-3 w-3 shrink-0 text-peri" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>'}${e(i)}</li>`).join('');
+    const sizeBtns = tiers.map(t => `<button type="button" role="radio" aria-checked="${cur === t}" data-tier="${Number(t.items) || 0}" title="${e(t.label || `Up to ${t.items} items`)} · ${m(t.standard)}${t.items ? ` (${m(Math.round(t.standard / t.items))} per item)` : ''}" class="gc-tier-btn min-w-[86px] flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl border px-3 py-2.5 text-center transition-all duration-300 ${cur === t ? 'border-peri/60 bg-gradient-to-b from-royal/30 to-twilight/30 text-white shadow-[0_0_18px_rgba(38,92,187,0.35)]' : 'border-white/10 bg-white/[0.03] text-white/55 hover:border-white/30 hover:text-white/85'}"><span class="text-xs font-semibold">${e(`${t.short || t.items} items`)}</span><span class="text-[10px] tabular-nums">${m(t.standard)}</span></button>`).join('');
+    return `<article class="glass group relative flex flex-col overflow-hidden rounded-2xl p-5 transition-all duration-500 hover:-translate-y-1.5 hover:border-peri/35 hover:shadow-[0_20px_50px_rgba(38,92,187,0.25)] sm:p-6" data-product="${e(p.id)}" data-cat="${e(p.category)}">
+  <div class="relative flex items-start justify-between gap-3">
+    <div class="flex min-w-0 items-center gap-3">
+      <span class="glow-border inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-royal/25 to-twilight/25 transition-transform duration-500 group-hover:scale-110 group-hover:-rotate-6">${iconSvg(p.icon || 'Package', icons)}</span>
+      <div class="min-w-0">
+        <p class="text-[10px] font-semibold uppercase tracking-[0.18em] text-white/40">${e(category)}</p>
+        <h3 class="font-display mt-0.5 text-base font-semibold leading-tight text-white sm:text-lg">${e(p.name)}</h3>
+      </div>
+    </div>
+    ${save > 0 ? `<span class="inline-flex shrink-0 items-center gap-1 rounded-full border border-peri/25 bg-peri/10 px-2.5 py-1 text-[10px] font-semibold text-peri">${pctIcon}Save ${save}% bundled</span>` : ''}
+  </div>
+  <p class="relative mt-3 text-sm leading-relaxed text-mist/70">${e(p.tagline || '')}</p>
+  ${includes ? `<ul class="relative mt-3 space-y-1.5">${includes}</ul>` : ''}
+  <div class="relative mt-4">
+    <p class="mb-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-white/45">Catalog size</p>
+    <div class="flex flex-wrap gap-2" role="radiogroup" aria-label="Catalog size">${sizeBtns}</div>
+    <p class="mb-2 mt-4 text-[11px] font-semibold uppercase tracking-[0.14em] text-white/45">Variations per product</p>
+    <div class="flex flex-wrap gap-2" role="radiogroup" aria-label="Variations per product">
+      <div class="min-w-[104px] flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl border border-peri/60 bg-gradient-to-b from-royal/30 to-twilight/30 px-3 py-2.5 text-center text-white shadow-[0_0_18px_rgba(38,92,187,0.35)]" title="Up to 3 variations · Free"><span class="text-xs font-semibold">Up to 3</span><span class="text-[10px]">Free</span></div>
+      <div class="min-w-[104px] flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5 text-center text-white/55" title="4 to 8 variations · Rs. 300 per product"><span class="text-xs font-semibold">4 to 8</span><span class="text-[10px]">+ Rs. 300/product</span></div>
+      <div class="min-w-[104px] flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5 text-center text-white/55" title="9+ variations · Rs. 600 per product"><span class="text-xs font-semibold">9+</span><span class="text-[10px]">+ Rs. 600/product</span></div>
+    </div>
+    <div class="mt-4 rounded-xl border border-white/8 bg-black/30 p-3 text-xs">
+      <div class="flex justify-between text-white/60"><span class="gc-tier-label">${e(cur.label || '')}</span><span class="tabular-nums gc-price">${m(cur.standard)}</span></div>
+      <div class="mt-2 flex items-center justify-between border-t border-white/8 pt-2 font-semibold text-white"><span>Estimated</span><span class="gc-line inline-block tabular-nums">${m(lineTotal(p, qty, false))}</span></div>
+    </div>
+    ${pr.packageRate != null ? `<p class="gc-pkg mt-2 flex items-center gap-1.5 text-[11px] font-medium text-peri/80">${lockIcon}${m(cur.packageRate)} when bundled with another service</p>` : ''}
+  </div>
+  <div class="relative mt-auto pt-5">
+    <button type="button" class="glow-border gc-add flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-royal to-twilight text-sm font-semibold text-white shadow-[0_0_20px_rgba(38,92,187,0.3)] transition-all duration-300 hover:shadow-[0_0_34px_rgba(74,47,150,0.5)] active:scale-[0.98]" aria-label="Add ${e(p.name)} to your package">${svgPlus}Add to package</button>
+  </div>
+  <input type="hidden" class="gc-max" value="${max}">
+  <input type="hidden" class="gc-qty-hidden" value="${qty}">
+</article>`;
+  }
+
+  // ---- one-off flat card (e.g. Digital Business Card): price + Add only ----
+
   return `<article class="glass group relative flex flex-col overflow-hidden rounded-2xl p-5 transition-all duration-500 hover:-translate-y-1.5 hover:border-peri/35 hover:shadow-[0_20px_50px_rgba(38,92,187,0.25)] sm:p-6" data-product="${e(p.id)}" data-cat="${e(p.category)}">
   <div class="relative flex items-start justify-between gap-3">
     <div class="flex min-w-0 items-center gap-3">
@@ -96,7 +167,7 @@ function cardHTML(p, opts = {}) {
         <h3 class="font-display mt-0.5 text-base font-semibold leading-tight text-white sm:text-lg">${e(p.name)}</h3>
       </div>
     </div>
-    ${save > 0 ? `<span class="inline-flex shrink-0 items-center gap-1 rounded-full border border-peri/25 bg-peri/10 px-2.5 py-1 text-[10px] font-semibold text-peri">Save ${save}% bundled</span>` : ''}
+    ${save > 0 ? `<span class="inline-flex shrink-0 items-center gap-1 rounded-full border border-peri/25 bg-peri/10 px-2.5 py-1 text-[10px] font-semibold text-peri">${pctIcon}Save ${save}% bundled</span>` : ''}
   </div>
   <p class="relative mt-3 text-sm leading-relaxed text-mist/70">${e(p.tagline || '')}</p>
   ${p.note ? `<p class="relative mt-2 text-[11px] leading-relaxed text-white/45">${e(p.note)}</p>` : ''}
@@ -105,14 +176,14 @@ function cardHTML(p, opts = {}) {
       <span class="font-display text-2xl font-bold text-white"><span class="gc-price inline-block tabular-nums">${priceMain}</span></span>
     </div>
     ${per ? `<p class="gc-per mt-1 text-[11px] tabular-nums text-white/45">${per}</p>` : ''}
-    ${pr.packageRate != null ? `<p class="gc-pkg mt-2 text-[11px] font-medium text-peri/80">${m(pr.packageRate)} each when bundled</p>` : ''}
+    ${bundleLine}
   </div>
   <div class="relative mt-auto pt-5">
-    <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
-      ${qtyControlHTML(p, e)}
+    ${oneOff ? '' : `<div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+      ${qtyControlHTML(p, e, icons)}
       <p class="gc-line text-right text-xs tabular-nums text-white/50">${m(lineTotal(p, qty, false))}</p>
-    </div>
-    <button type="button" class="glow-border gc-add flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-royal to-twilight text-sm font-semibold text-white shadow-[0_0_20px_rgba(38,92,187,0.3)] transition-all duration-300 hover:shadow-[0_0_34px_rgba(74,47,150,0.5)] active:scale-[0.98]" aria-label="Add ${e(p.name)} to your package">Add to package</button>
+    </div>`}
+    <button type="button" class="glow-border gc-add flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-royal to-twilight text-sm font-semibold text-white shadow-[0_0_20px_rgba(38,92,187,0.3)] transition-all duration-300 hover:shadow-[0_0_34px_rgba(74,47,150,0.5)] active:scale-[0.98]" aria-label="Add ${e(p.name)} to your package">${svgPlus}Add to package</button>
   </div>
   <input type="hidden" class="gc-max" value="${max}">
 </article>`;
@@ -128,7 +199,7 @@ function cartLineHTML(l, opts = {}) {
   let detail;
   if (pr.kind === 'tiered') {
     const t = tierFor(p, l.qty);
-    detail = `${e(t ? (t.label || `Up to ${t.items} items`) : l.qty)} package`;
+    detail = `${esc(t ? (t.label || `Up to ${t.items} items`) : l.qty)} package`;
   } else {
     detail = `${l.qty} × ${m(unitPrice(p, l.qty, pkg))}`;
   }
@@ -222,6 +293,6 @@ function testimonialHTML(t) {
 }
 
 export {
-  CATEGORIES, esc, safeUrl, money, unitPrice, lineTotal, qtyBounds,
+  CATEGORIES, esc, safeUrl, money, unitPrice, lineTotal, tierFor, qtyBounds,
   cardHTML, cartLineHTML, serviceHTML, SERVICE_ICONS, projectHTML, logoHTML, testimonialHTML,
 };

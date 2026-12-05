@@ -93,7 +93,7 @@ function transform(page, original) {
   if (page === 'store') {
     const at = html.indexOf('id="store-shelf"');
     const openEnd = html.indexOf('>', at) + 1;
-    const sample = html.slice(openEnd, openEnd + 60000);
+    const sample = html.slice(openEnd); // whole shelf — the 16th card sits past 60k
     icons = extractIcons(sample);
     html = replaceInner(html, 'store-shelf', MARK.shelf);
     for (const cat of ['graphic', 'logo', 'web']) {

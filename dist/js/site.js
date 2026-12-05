@@ -11,7 +11,7 @@
      6. a background config refresh, so a page hidden in the admin panel is
         left immediately even when the cached HTML still lists it.
    Every piece of UI created here uses a gc- class styled in css/gc-overrides.css. */
-import { esc, money, lineTotal, cardHTML, cartLineHTML, projectHTML, logoHTML, testimonialHTML } from './gc-markup.js';
+import { esc, money, lineTotal, tierFor, cardHTML, cartLineHTML, projectHTML, logoHTML, testimonialHTML } from './gc-markup.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -77,13 +77,58 @@ function bindCard(article) {
     if (tier) tier.value = String(q); else qtyEl.textContent = q;
     line.textContent = fmt(lineTotal(productById(id), q, packageMode()));
   };
-  if (!tier) {
+
+  // tiered cards (catalog setup): radiogroup buttons replace the old <select>.
+  // picking a size also updates the label/price/estimated box like the reference.
+  const tierBtns = [...article.querySelectorAll('.gc-tier-btn')];
+  if (tierBtns.length) {
+    const label = article.querySelector('.gc-tier-label');
+    const priceEl = article.querySelector('.gc-price');
+    const applyTier = btn => {
+      const q = parseInt(btn.dataset.tier, 10) || 1;
+      tierBtns.forEach(b => {
+        const on = b === btn;
+        b.setAttribute('aria-checked', on ? 'true' : 'false');
+        b.classList.toggle('border-peri/60', on);
+        b.classList.toggle('bg-gradient-to-b', on);
+        b.classList.toggle('from-royal/30', on);
+        b.classList.toggle('to-twilight/30', on);
+        b.classList.toggle('text-white', on);
+        b.classList.toggle('shadow-[0_0_18px_rgba(38,92,187,0.35)]', on);
+        b.classList.toggle('border-white/10', !on);
+        b.classList.toggle('bg-white/[0.03]', !on);
+        b.classList.toggle('text-white/55', !on);
+      });
+      const p = productById(id);
+      const t = tierFor(p, q) || (p.pricing.tiers || [])[0];
+      if (label) label.textContent = t.label || `Up to ${t.items} items`;
+      if (priceEl) priceEl.textContent = fmt(t.standard);
+      if (line) line.textContent = fmt(lineTotal(p, q, packageMode()));
+      article.dataset.qty = String(q);
+    };
+    tierBtns.forEach(b => b.addEventListener('click', () => applyTier(b)));
+    const q0 = parseInt(article.dataset.qty, 10) || 0;
+    const cur = tierBtns.find(b => (parseInt(b.dataset.tier, 10) || 0) === q0) || tierBtns[0];
+    if (cur !== tierBtns[0]) applyTier(cur);
+    article.dataset.qty = String(parseInt(cur.dataset.tier, 10) || 1);
+  } else if (tier) {
+    tier.addEventListener('change', () => setQty(getQty()));
+  } else if (qtyEl) {
     article.querySelector('.gc-dec').addEventListener('click', () => setQty(getQty() - 1));
     article.querySelector('.gc-inc').addEventListener('click', () => setQty(getQty() + 1));
-  } else {
-    tier.addEventListener('change', () => setQty(getQty()));
   }
-  article.querySelector('.gc-add').addEventListener('click', () => addToCart(id, getQty()));
+
+  article.querySelector('.gc-add').addEventListener('click', () => {
+    // tiered: qty from the active radiobutton; one-off: qty 1; else stepper
+    const q = tierBtns.length ? parseInt(article.dataset.qty, 10) || 1
+      : oneOffCard(article) ? 1 : getQty();
+    addToCart(id, q);
+  });
+}
+
+// one-off flat cards render no stepper; their quantity is always 1
+function oneOffCard(article) {
+  return !article.querySelector('.gc-qty') && !article.querySelector('.gc-tier') && !article.querySelector('.gc-tier-btn');
 }
 
 // (re)draw the product cards from PRODUCTS — used when the server did not

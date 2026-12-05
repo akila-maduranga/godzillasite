@@ -30,7 +30,7 @@ async function priceItems(rawItems, packageMinQty) {
     const rate = t => Number(pkg && t.packageRate != null ? t.packageRate : t.standard) || 0;
     if (pr.kind === 'tiered') {
       const tiers = pr.tiers || [];
-      const t = [...tiers].reverse().find(t => i.qty <= Number(t.items)) || tiers[0];
+      const t = tiers.find(t => i.qty <= Number(t.items)) || tiers[tiers.length - 1];
       const total = t ? Math.round(rate(t)) : 0;
       return { productId: i.productId, name: clean(p.name, 120), qty: i.qty, unitPrice: total, total };
     }

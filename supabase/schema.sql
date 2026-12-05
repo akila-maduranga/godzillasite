@@ -60,7 +60,7 @@ create table if not exists portfolio_projects (
   id          text primary key,                 -- slug, e.g. 'sunrise-tea-brand'
   title       text not null,
   client      text not null default '',
-  category    text not null default 'graphic',  -- graphic | logo | web | other
+  category    text not null default 'graphic',  -- graphic | logo | web | social | content | branding | video | marketing | other
   summary     text not null default '',         -- one-line description
   description text not null default '',         -- fuller case-study paragraph
   image_url   text,                             -- e.g. 'images/cover-art.webp'
