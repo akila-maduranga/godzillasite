@@ -142,6 +142,38 @@ function cartLineHTML(l, opts = {}) {
   </div>`;
 }
 
+
+// ---- services page ----
+// the six lucide icons the original /services cards used; admin can pick any
+// of these names when creating a card
+const SERVICE_ICONS = {
+  "compass": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-compass h-6 w-6 text-peri\" aria-hidden=\"true\"><path d=\"m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z\"></path><circle cx=\"12\" cy=\"12\" r=\"10\"></circle></svg>",
+  "clapperboard": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-clapperboard h-6 w-6 text-peri\" aria-hidden=\"true\"><path d=\"M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3Z\"></path><path d=\"m6.2 5.3 3.1 3.9\"></path><path d=\"m12.4 3.4 3.1 4\"></path><path d=\"M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z\"></path></svg>",
+  "film": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-film h-6 w-6 text-peri\" aria-hidden=\"true\"><rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"></rect><path d=\"M7 3v18\"></path><path d=\"M3 7.5h4\"></path><path d=\"M3 12h18\"></path><path d=\"M3 16.5h4\"></path><path d=\"M17 3v18\"></path><path d=\"M17 7.5h4\"></path><path d=\"M17 16.5h4\"></path></svg>",
+  "camera": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-camera h-6 w-6 text-peri\" aria-hidden=\"true\"><path d=\"M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z\"></path><circle cx=\"12\" cy=\"13\" r=\"3\"></circle></svg>",
+  "megaphone": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-megaphone h-6 w-6 text-peri\" aria-hidden=\"true\"><path d=\"M11 6a13 13 0 0 0 8.4-2.8A1 1 0 0 1 21 4v12a1 1 0 0 1-1.6.8A13 13 0 0 0 11 14H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z\"></path><path d=\"M6 14a12 12 0 0 0 2.4 7.2 2 2 0 0 0 3.2-2.4A8 8 0 0 1 10 14\"></path><path d=\"M8 6v8\"></path></svg>",
+  "users": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-users h-6 w-6 text-peri\" aria-hidden=\"true\"><path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\"></path><path d=\"M16 3.128a4 4 0 0 1 0 7.744\"></path><path d=\"M22 21v-2a4 4 0 0 0-3-3.87\"></path><circle cx=\"9\" cy=\"7\" r=\"4\"></circle></svg>"
+};
+
+function serviceHTML(s, i, icons) {
+  const e = esc;
+  const svg = SERVICE_ICONS[s.icon] || SERVICE_ICONS.compass;
+  const features = Array.isArray(s.features) ? s.features.slice(0, 12) : [];
+  const link = safeUrl(s.link) || '/contact';
+  const num = String((i || 0) + 1).padStart(2, '0');
+  return `<article class="glass group relative overflow-hidden rounded-2xl p-7 transition-all duration-500 hover:-translate-y-2 hover:border-peri/35 hover:shadow-[0_24px_60px_rgba(38,92,187,0.28)] sm:p-8">
+  <div aria-hidden="true" class="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_30%_0%,rgba(38,92,187,0.16),transparent_60%)] opacity-0 transition-opacity duration-500 group-hover:opacity-100"></div>
+  <span class="font-display absolute right-6 top-5 text-sm font-bold tracking-widest text-white/12 transition-colors duration-500 group-hover:text-peri/50">${num}</span>
+  <div class="relative">
+    <div class="glow-border inline-flex h-13 w-13 items-center justify-center rounded-xl bg-gradient-to-br from-royal/25 to-twilight/25 transition-transform duration-500 group-hover:scale-110 group-hover:-rotate-6">${svg}</div>
+    <h3 class="font-display mt-6 text-xl font-semibold leading-snug text-white">${e(s.title)}</h3>
+    ${s.description ? `<p class="mt-3 text-sm leading-relaxed text-mist/75">${e(s.description)}</p>` : ''}
+    ${features.length ? `<ul class="mt-5 flex flex-wrap gap-2" aria-label="Related platforms">${features.map(f => `<li class="rounded-full border border-white/8 bg-white/[0.03] px-3 py-1 text-[11px] font-medium text-white/55">${e(f)}</li>`).join('')}</ul>` : ''}
+    <a href="${esc(link)}" class="mt-6 inline-flex -mb-2 items-center gap-1.5 py-2 text-sm font-semibold text-peri/80 transition-colors duration-300 hover:text-peri" aria-label="Enquire about ${e(s.title)}">Enquire<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-up-right h-4 w-4 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" aria-hidden="true"><path d="M7 7h10v10"></path><path d="M7 17 17 7"></path></svg></a>
+  </div>
+</article>`;
+}
+
 // ---- portfolio ----
 function projectHTML(p, i) {
   const img = safeUrl(p.image_url) || '/images/cover-art.webp';
@@ -190,5 +222,5 @@ function testimonialHTML(t) {
 
 export {
   CATEGORIES, esc, safeUrl, money, unitPrice, lineTotal, qtyBounds,
-  cardHTML, cartLineHTML, projectHTML, logoHTML, testimonialHTML,
+  cardHTML, cartLineHTML, serviceHTML, SERVICE_ICONS, projectHTML, logoHTML, testimonialHTML,
 };

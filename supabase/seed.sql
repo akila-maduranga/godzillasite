@@ -52,3 +52,14 @@ insert into testimonials (quote, author, role, rating, sort) values
 update site_config set value = value || '{"pagesVisible": {"index": true, "agency": true, "services": true, "store": true, "portfolio": false, "process": true, "contact": true}, "usdRate": 305}'::jsonb
 where key = 'site';
 -- portfolio starts hidden: enable it from admin.html → Pages tab when ready.
+
+
+-- ============ services seed (the six cards from the original /services page) ============
+insert into services (id, icon, title, description, features, sort) values
+  ('social-media-strategy', 'compass', 'Social Media Strategy Development & Management', 'Strategy developed around your goals, then managed day to day: planning, publishing and presence across every platform your audience calls home.', '["Strategy","Planning","Management"]'::jsonb, 0),
+  ('content-creation', 'clapperboard', 'Content Creation', 'Scroll-stopping content built natively for each channel: filmed, designed and written to elevate your brand''s digital presence.', '["Facebook","Instagram","TikTok","YouTube"]'::jsonb, 1),
+  ('video-ai', 'film', 'Video Editing & AI Video Making', 'Sharp edits and AI-assisted video production: cut, color, sound and motion that keep thumbs still and eyes on your brand.', '["Video Editing","AI Video","Motion"]'::jsonb, 2),
+  ('videography-design', 'camera', 'Videography & Graphic Design', 'From the shoot to the final frame, on-brand footage and print-grade design carrying one visual language.', '["Videography","Graphic Design"]'::jsonb, 3),
+  ('ad-boosting', 'megaphone', 'Ad Boosting & Digital Marketing', 'Precision-targeted ad boosting and campaigns that put your budget where it converts, never where it just burns.', '["Ad Boosting","Meta Ads","Google"]'::jsonb, 4),
+  ('community-web', 'users', 'Community Management & Web Handling', 'Comments, messages and your web presence handled with one voice, so every touchpoint stays alive, consistent and selling.', '["Community","Web Handling","Support"]'::jsonb, 5)
+on conflict (id) do update set title = excluded.title, description = excluded.description, features = excluded.features, icon = excluded.icon, updated_at = now();

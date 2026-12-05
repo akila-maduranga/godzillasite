@@ -180,3 +180,26 @@ select item->>'name' as product,
 from orders, jsonb_array_elements(items) as item
 group by 1
 order by 3 desc;
+
+-- ============ services page ============
+-- the six service cards on /services (admin-managed, seeded from the
+-- original static page). features is a jsonb array of small chips.
+create table if not exists services (
+  id          text primary key,                 -- slug, e.g. 'social-media-strategy'
+  icon        text not null default 'compass',  -- lucide icon name
+  title       text not null,
+  description text not null default '',
+  features    jsonb not null default '[]',      -- ["Strategy","Planning"]
+  link        text,                             -- optional per-card CTA override
+  active      boolean not null default true,
+  sort        integer not null default 0,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+
+create index if not exists services_active_idx on services (active, sort);
+
+alter table services enable row level security;
+
+drop policy if exists "public read services" on services;
+create policy "public read services" on services for select using (active);

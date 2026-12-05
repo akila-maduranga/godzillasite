@@ -53,6 +53,7 @@
       <nav class="-mx-1 flex w-full items-center gap-1 overflow-x-auto px-1 pb-1 sm:mx-0 sm:w-auto sm:gap-2 sm:overflow-visible sm:pb-0">
         <button data-tab="dash" class="tab-btn rounded-full px-4 py-2 text-xs font-semibold text-white/70 transition-colors duration-300 hover:text-white sm:text-sm">Dashboard</button>
         <button data-tab="prices" class="tab-btn rounded-full px-4 py-2 text-xs font-semibold text-white/70 transition-colors duration-300 hover:text-white sm:text-sm">Store prices</button>
+        <button data-tab="services" class="tab-btn rounded-full px-4 py-2 text-xs font-semibold text-white/70 transition-colors duration-300 hover:text-white sm:text-sm">Services</button>
         <button data-tab="portfolio" class="tab-btn rounded-full px-4 py-2 text-xs font-semibold text-white/70 transition-colors duration-300 hover:text-white sm:text-sm">Portfolio</button>
         <button data-tab="pages" class="tab-btn rounded-full px-4 py-2 text-xs font-semibold text-white/70 transition-colors duration-300 hover:text-white sm:text-sm">Pages</button>
         <button data-tab="config" class="tab-btn rounded-full px-4 py-2 text-xs font-semibold text-white/70 transition-colors duration-300 hover:text-white sm:text-sm">Site config</button>
@@ -67,22 +68,52 @@
     <!-- ============ dashboard ============ -->
     <section id="tab-dash" class="tab">
       <h1 class="font-display text-3xl font-bold uppercase tracking-tight text-white sm:text-4xl">Studio pulse</h1>
-      <p class="mt-2 text-sm text-mist/70">Live statistics from the Supabase backend.</p>
+      <p class="mt-2 text-sm text-mist/70">Detailed, live statistics from the Supabase backend.</p>
+      <div id="st-livedate" class="mt-2 text-[11px] uppercase tracking-[0.18em] text-white/35"></div>
+
       <div class="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div class="glass rounded-2xl p-6"><p class="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/40">Total views</p><p class="font-display mt-3 text-3xl font-bold text-white tabular-nums" id="st-views">–</p></div>
-        <div class="glass rounded-2xl p-6"><p class="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/40">Unique visitors</p><p class="font-display mt-3 text-3xl font-bold text-white tabular-nums" id="st-visitors">–</p></div>
-        <div class="glass rounded-2xl p-6"><p class="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/40">Orders</p><p class="font-display mt-3 text-3xl font-bold text-white tabular-nums"><span id="st-orders">–</span><span class="ml-2 text-sm text-peri/80" id="st-new"></span></p></div>
-        <div class="glass rounded-2xl p-6"><p class="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/40">Pipeline value</p><p class="font-display mt-3 text-3xl font-bold text-bio-bright tabular-nums" id="st-revenue">–</p></div>
+        <div class="glass rounded-2xl p-6"><p class="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/40">Total views</p><p class="font-display mt-3 text-3xl font-bold text-white tabular-nums" id="st-views">–</p><p class="mt-2 text-xs text-white/40 tabular-nums" id="st-views-today">–</p></div>
+        <div class="glass rounded-2xl p-6"><p class="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/40">Unique visitors</p><p class="font-display mt-3 text-3xl font-bold text-white tabular-nums" id="st-visitors">–</p><p class="mt-2 text-xs text-white/40" id="st-conv">–</p></div>
+        <div class="glass rounded-2xl p-6"><p class="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/40">Orders</p><p class="font-display mt-3 text-3xl font-bold text-white tabular-nums"><span id="st-orders">–</span><span class="ml-2 text-sm text-peri/80" id="st-new"></span></p><p class="mt-2 text-xs text-white/40 tabular-nums" id="st-orders-rate">–</p></div>
+        <div class="glass rounded-2xl p-6"><p class="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/40">Pipeline value</p><p class="font-display mt-3 text-3xl font-bold text-bio-bright tabular-nums" id="st-revenue">–</p><p class="mt-2 text-xs text-white/40 tabular-nums" id="st-avg-order">–</p></div>
       </div>
+
+      <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div class="glass rounded-2xl p-5"><p class="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/40">Views today</p><p class="font-display mt-2 text-xl font-bold text-white tabular-nums" id="st-today">–</p></div>
+        <div class="glass rounded-2xl p-5"><p class="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/40">Latest order</p><p class="mt-2 text-xs text-white/60" id="st-last-order">–</p></div>
+        <div class="glass rounded-2xl p-5"><p class="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/40">Won orders</p><p class="font-display mt-2 text-xl font-bold text-white tabular-nums" id="st-won">–</p></div>
+        <div class="glass rounded-2xl p-5"><p class="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/40">Catalogue</p><p class="mt-2 text-xs text-white/60" id="st-catalog">–</p></div>
+      </div>
+
       <div class="mt-6 grid gap-6 lg:grid-cols-2">
+        <div class="glass rounded-2xl p-6">
+          <p class="font-display text-lg font-semibold text-white">Views &amp; visitors, last 14 days</p>
+          <div id="st-daily" class="mt-4 space-y-3 text-sm text-mist/80">–</div>
+        </div>
+        <div class="glass rounded-2xl p-6">
+          <p class="font-display text-lg font-semibold text-white">Orders, last 14 days</p>
+          <div id="st-orders-daily" class="mt-4 space-y-3 text-sm text-mist/80">–</div>
+        </div>
+      </div>
+
+      <div class="mt-6 grid gap-6 lg:grid-cols-3">
         <div class="glass rounded-2xl p-6">
           <p class="font-display text-lg font-semibold text-white">Top pages</p>
           <div id="st-pages" class="mt-4 space-y-3 text-sm text-mist/80">–</div>
         </div>
         <div class="glass rounded-2xl p-6">
-          <p class="font-display text-lg font-semibold text-white">Views, last 14 days</p>
-          <div id="st-daily" class="mt-4 space-y-3 text-sm text-mist/80">–</div>
+          <p class="font-display text-lg font-semibold text-white">Top products</p>
+          <div id="st-top-products" class="mt-4 space-y-3 text-sm text-mist/80">–</div>
         </div>
+        <div class="glass rounded-2xl p-6">
+          <p class="font-display text-lg font-semibold text-white">Referrers</p>
+          <div id="st-referrers" class="mt-4 space-y-3 text-sm text-mist/80">–</div>
+        </div>
+      </div>
+
+      <div class="glass mt-6 rounded-2xl p-6">
+        <p class="font-display text-lg font-semibold text-white">Order statuses</p>
+        <div id="st-statuses" class="mt-4 grid gap-3 sm:grid-cols-4"></div>
       </div>
     </section>
 
@@ -94,6 +125,7 @@
           <p class="mt-2 text-sm text-mist/70">Edit any price, then save. Empty fields keep the current value.</p>
         </div>
         <div class="flex gap-3">
+          <button id="price-add" class="rounded-full border border-white/10 bg-white/[0.03] px-5 py-2.5 text-sm font-semibold text-white/70 transition-colors duration-300 hover:text-white">+ Add product</button>
           <button id="price-reload" class="rounded-full border border-white/10 bg-white/[0.03] px-5 py-2.5 text-sm font-semibold text-white/70 transition-colors duration-300 hover:text-white">Reload</button>
           <button id="price-save" class="glow-border rounded-full bg-gradient-to-r from-royal to-twilight px-6 py-2.5 text-sm font-semibold text-white shadow-[0_0_24px_rgba(38,92,187,0.35)] transition-all duration-300 hover:shadow-[0_0_38px_rgba(74,47,150,0.55)]">Save changes</button>
         </div>
@@ -107,8 +139,61 @@
           <button class="pfilter rounded-full border border-white/10 bg-white/[0.03] px-4 py-2 text-xs font-semibold text-white/55 transition-colors duration-300 hover:text-white" data-cat="web">Web</button>
         </div>
       </div>
+      <div id="price-add-form" class="glass mt-6 hidden rounded-2xl p-6">
+        <p class="font-display text-lg font-semibold text-white">New product</p>
+        <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div><label class="mb-1.5 block text-xs font-semibold uppercase tracking-[0.15em] text-white/45">ID (slug)</label><input id="np-id" class="h-11 w-full rounded-xl border border-white/10 bg-white/[0.04] px-3.5 text-sm text-white placeholder:text-white/25 focus:border-peri/50 focus:outline-none" placeholder="storyboard-pack"></div>
+          <div><label class="mb-1.5 block text-xs font-semibold uppercase tracking-[0.15em] text-white/45">Name</label><input id="np-name" class="h-11 w-full rounded-xl border border-white/10 bg-white/[0.04] px-3.5 text-sm text-white placeholder:text-white/25 focus:border-peri/50 focus:outline-none" placeholder="Storyboard Pack"></div>
+          <div><label class="mb-1.5 block text-xs font-semibold uppercase tracking-[0.15em] text-white/45">Category</label><select id="np-category" class="h-11 w-full rounded-xl border border-white/10 bg-white/[0.04] px-3.5 text-sm text-white focus:border-peri/50 focus:outline-none"><option value="graphic">Graphic Design</option><option value="logo">Logo Design</option><option value="web">Web Management</option></select></div>
+          <div><label class="mb-1.5 block text-xs font-semibold uppercase tracking-[0.15em] text-white/45">Tagline</label><input id="np-tagline" class="h-11 w-full rounded-xl border border-white/10 bg-white/[0.04] px-3.5 text-sm text-white placeholder:text-white/25 focus:border-peri/50 focus:outline-none" placeholder="One-line description"></div>
+          <div><label class="mb-1.5 block text-xs font-semibold uppercase tracking-[0.15em] text-white/45">Standard price (Rs.)</label><input id="np-standard" type="number" min="0" class="h-11 w-full rounded-xl border border-white/10 bg-white/[0.04] px-3.5 text-sm text-white focus:border-peri/50 focus:outline-none" placeholder="3500"></div>
+          <div><label class="mb-1.5 block text-xs font-semibold uppercase tracking-[0.15em] text-white/45">Package (bundled) rate</label><input id="np-package" type="number" min="0" class="h-11 w-full rounded-xl border border-white/10 bg-white/[0.04] px-3.5 text-sm text-white focus:border-peri/50 focus:outline-none" placeholder="2500"></div>
+          <div><label class="mb-1.5 block text-xs font-semibold uppercase tracking-[0.15em] text-white/45">Pricing kind</label><select id="np-kind" class="h-11 w-full rounded-xl border border-white/10 bg-white/[0.04] px-3.5 text-sm text-white focus:border-peri/50 focus:outline-none"><option value="flat">Flat (one price)</option><option value="unit">Per unit (qty controls)</option></select></div>
+          <div><label class="mb-1.5 block text-xs font-semibold uppercase tracking-[0.15em] text-white/45">Unit name (per-unit only)</label><input id="np-unit" class="h-11 w-full rounded-xl border border-white/10 bg-white/[0.04] px-3.5 text-sm text-white placeholder:text-white/25 focus:border-peri/50 focus:outline-none" placeholder="artwork"></div>
+          <div><label class="mb-1.5 block text-xs font-semibold uppercase tracking-[0.15em] text-white/45">Max quantity</label><input id="np-max" type="number" min="1" class="h-11 w-full rounded-xl border border-white/10 bg-white/[0.04] px-3.5 text-sm text-white focus:border-peri/50 focus:outline-none" value="10"></div>
+        </div>
+        <div class="mt-5 flex gap-3">
+          <button id="np-create" class="glow-border rounded-full bg-gradient-to-r from-royal to-twilight px-6 py-2.5 text-sm font-semibold text-white shadow-[0_0_24px_rgba(38,92,187,0.35)]">Create product</button>
+          <button id="np-cancel" class="rounded-full border border-white/10 px-5 py-2.5 text-sm font-semibold text-white/60 hover:text-white">Cancel</button>
+        </div>
+      </div>
       <div id="price-list" class="mt-6 grid gap-4"></div>
       <p id="price-msg" class="mt-4 hidden text-xs text-peri/90"></p>
+    </section>
+
+    <!-- ============ services ============ -->
+    <section id="tab-services" class="tab hidden">
+      <div class="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 class="font-display text-3xl font-bold uppercase tracking-tight text-white sm:text-4xl">Services</h1>
+          <p class="mt-2 text-sm text-mist/70">The cards on the public /services page — add, edit or delete them here.</p>
+        </div>
+        <div class="flex gap-3">
+          <button id="svc-reload" class="rounded-full border border-white/10 bg-white/[0.03] px-5 py-2.5 text-sm font-semibold text-white/70 transition-colors duration-300 hover:text-white">Reload</button>
+        </div>
+      </div>
+
+      <div class="mt-8 flex flex-wrap items-end justify-between gap-4">
+        <p class="font-display text-lg font-semibold text-white">Add a service card</p>
+        <button id="svc-add" class="rounded-full border border-white/10 bg-white/[0.03] px-5 py-2 text-sm font-semibold text-white/70 transition-colors duration-300 hover:text-white">+ Add service</button>
+      </div>
+      <div id="svc-form" class="glass mt-4 hidden rounded-2xl p-6">
+        <div class="grid gap-4 sm:grid-cols-2">
+          <div><label class="mb-1.5 block text-xs font-semibold uppercase tracking-[0.15em] text-white/45">Title</label><input id="svc-f-title" class="h-11 w-full rounded-xl border border-white/10 bg-white/[0.04] px-3.5 text-sm text-white placeholder:text-white/25 focus:border-peri/50 focus:outline-none" placeholder="Motion Graphics &amp; Animation"></div>
+          <div><label class="mb-1.5 block text-xs font-semibold uppercase tracking-[0.15em] text-white/45">Icon</label><select id="svc-f-icon" class="h-11 w-full rounded-xl border border-white/10 bg-white/[0.04] px-3.5 text-sm text-white focus:border-peri/50 focus:outline-none"><option value="compass">Compass (strategy)</option><option value="clapperboard">Clapperboard (content)</option><option value="film">Film (video)</option><option value="camera">Camera (videography)</option><option value="megaphone">Megaphone (marketing)</option><option value="users">Users (community)</option></select></div>
+          <div class="sm:col-span-2"><label class="mb-1.5 block text-xs font-semibold uppercase tracking-[0.15em] text-white/45">Description</label><textarea id="svc-f-desc" rows="2" class="w-full rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-3 text-sm text-white placeholder:text-white/25 focus:border-peri/50 focus:outline-none" placeholder="What this service covers, in one or two sentences."></textarea></div>
+          <div class="sm:col-span-2"><label class="mb-1.5 block text-xs font-semibold uppercase tracking-[0.15em] text-white/45">Feature chips (comma-separated)</label><input id="svc-f-features" class="h-11 w-full rounded-xl border border-white/10 bg-white/[0.04] px-3.5 text-sm text-white placeholder:text-white/25 focus:border-peri/50 focus:outline-none" placeholder="Motion, 3D, Branding"></div>
+          <div class="sm:col-span-2"><label class="mb-1.5 block text-xs font-semibold uppercase tracking-[0.15em] text-white/45">Card link (optional — defaults to the contact page)</label><input id="svc-f-link" class="h-11 w-full rounded-xl border border-white/10 bg-white/[0.04] px-3.5 text-sm text-white placeholder:text-white/25 focus:border-peri/50 focus:outline-none" placeholder="/contact"></div>
+        </div>
+        <div class="mt-5 flex gap-3">
+          <button id="svc-f-create" class="glow-border rounded-full bg-gradient-to-r from-royal to-twilight px-6 py-2.5 text-sm font-semibold text-white shadow-[0_0_24px_rgba(38,92,187,0.35)]">Create service</button>
+          <button id="svc-f-cancel" class="rounded-full border border-white/10 px-5 py-2.5 text-sm font-semibold text-white/60 hover:text-white">Cancel</button>
+        </div>
+      </div>
+
+      <div class="mt-10 font-display text-lg font-semibold text-white">Current services</div>
+      <div id="svc-list" class="mt-4 grid gap-4"></div>
+      <p id="svc-msg" class="mt-4 hidden text-xs text-peri/90"></p>
     </section>
 
     <!-- ============ portfolio ============ -->

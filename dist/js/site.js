@@ -584,10 +584,14 @@ $$('[aria-label="Scroll back to top"]').forEach(a => {
 
 // ---------- store boot ----------
 function bindCurrencySwitch() {
+  // value=true styling for the glass segmented toggle (select stays native)
+  const markSegment = s => s.classList.toggle('is-usd', s.value === 'USD');
   $$('select[data-currency]').forEach(s => {
     s.value = getCurrency();
+    markSegment(s);
     s.addEventListener('change', () => {
       try { localStorage.setItem(CUR_KEY, s.value); } catch { /* ignore */ }
+      markSegment(s);
       refreshPrices();
     });
   });

@@ -421,3 +421,71 @@ a:hover > .gc-logo-img, div:hover > .gc-logo-img { opacity: 1; }
   .gc-cart-toast, .gc-cart-fab, .gc-btn, .gc-logo-img { transition: none; animation: none !important; }
   .gc-modal-panel { animation: none; }
 }
+
+/* ---- 7. USD/LKR currency toggle (store header) ----
+   A glass segmented pill. The control stays a real <select> (keyboard + mobile
+   native), visually rebuilt as two side-by-side segments. */
+.gc-currency {
+  position: relative;
+  display: inline-flex;
+  border-radius: 9999px;
+  padding: 3px;
+  background: linear-gradient(135deg, rgba(255, 255, 255, .085), rgba(255, 255, 255, .03));
+  border: 1px solid rgba(255, 255, 255, .12);
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
+  backdrop-filter: blur(14px) saturate(160%);
+  box-shadow: 0 8px 26px rgba(4, 8, 20, .45), inset 0 1px 0 rgba(255, 255, 255, .10);
+  overflow: hidden;
+}
+/* soft royal/peri glow behind the segments */
+.gc-currency-glow {
+  position: absolute;
+  inset: -40% -20%;
+  background: radial-gradient(60% 80% at 30% 50%, rgba(38, 92, 187, .35), transparent 70%),
+              radial-gradient(50% 70% at 75% 50%, rgba(112, 160, 227, .18), transparent 70%);
+  pointer-events: none;
+}
+.gc-currency-label { position: relative; display: inline-flex; }
+/* the select itself: transparent glass, peri accent when open/focused */
+.gc-currency-select {
+  appearance: none;
+  -webkit-appearance: none;
+  border: 1px solid rgba(255, 255, 255, .14);
+  border-radius: 9999px;
+  background: linear-gradient(180deg, rgba(38, 92, 187, .32), rgba(17, 21, 32, .35));
+  color: #fff;
+  font-size: .875rem;
+  font-weight: 600;
+  letter-spacing: .02em;
+  padding: .5rem 2.5rem .5rem 1.05rem;
+  cursor: pointer;
+  text-align: left;
+  text-shadow: 0 1px 2px rgba(4, 8, 20, .5);
+  transition: border-color .3s ease, box-shadow .3s ease, background .3s ease, transform .15s ease;
+}
+/* dropdown chevron */
+.gc-currency-select {
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23a9c1ef' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right .9rem center;
+}
+/* option list needs a readable background on most platforms */
+.gc-currency-select option { background: #11152a; color: #fff; }
+.gc-currency-select:hover {
+  border-color: rgba(112, 160, 227, .45);
+  box-shadow: 0 0 22px rgba(38, 92, 187, .35);
+}
+.gc-currency-select:focus,
+.gc-currency-select:focus-visible {
+  outline: none;
+  border-color: rgba(112, 160, 227, .65);
+  box-shadow: 0 0 0 3px rgba(112, 160, 227, .22), 0 0 26px rgba(38, 92, 187, .40);
+}
+.gc-currency-select:active { transform: scale(.97); }
+@media (prefers-reduced-motion: reduce) {
+  .gc-currency-select { transition: none; }
+}
+/* USD segment: bio-bright tint when the dollar side is active */
+.gc-currency-select.is-usd {
+  background: linear-gradient(180deg, rgba(74, 47, 150, .45), rgba(17, 21, 32, .35));
+}

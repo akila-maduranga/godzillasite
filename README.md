@@ -25,15 +25,22 @@ content in the first response.
   `/portfolio`, `/process`, `/contact`. Old links such as `/store.html`
   permanently redirect to the new URLs.
 - **Admin panel** at `/admin.html`, protected by `ADMIN_PASSWORD`:
-  - store prices (standard / package / bulk / tiered rates, listed or unlisted)
+  - store products: edit prices (standard / package / bulk / tiered rates),
+    add new products, delete existing ones, list or unlist
+  - services page cards: add, edit, delete and list or unlist
+    (the /services page is database-driven, like the store)
   - portfolio projects, client logos and testimonials
   - page visibility per page
   - site settings (contact email, phone, WhatsApp, package threshold, USD rate,
     store open or closed)
   - orders and their status
-  - statistics (views, visitors, orders, pipeline value, top pages)
-- **Store** with a currency switch (Rs. / $, rate from the site settings) and
-  server-side price calculation for every order.
+  - detailed statistics (views today, unique visitors, order conversion, won
+    orders, average order value, catalogue counts, views per day, orders per day,
+    top pages, top products, referrers, status breakdown)
+- **Store** with a glassmorphism currency switch (Rs. / $, rate from the site
+  settings) and server-side price calculation for every order.
+- **Services page** rendered from the `services` table — every card is
+  editable from the admin panel, no redeploy needed.
 - **SEO**: a title and description per page, canonical links, Open Graph and
   Twitter cards, JSON-LD, `robots.txt`, a sitemap that follows page visibility.
 - No secrets in the source: everything comes from environment variables.
@@ -47,10 +54,17 @@ Your database and your content stay as they are; nothing has to be migrated.
 1. Replace the project with the contents of this folder and push it to the
    repository Vercel deploys.
 2. In Supabase → **SQL Editor**, run `supabase/schema.sql` once more. It is safe
-   to re-run. This version also switches on row-level security for the three
+   to re-run. This version also creates the `services` table (the /services
+   page is now database-driven) and switches on row-level security for the
    portfolio tables, which the earlier script defined rules for but never
    activated.
-3. Confirm the environment variables in Vercel (see section 2) and deploy.
+3. Run `supabase/seed.sql` as well — it now seeds the six service cards from
+   the original static page, and it never overwrites your products or settings
+   except where the seed intentionally updates them (prices it carries). If you
+   have customized product prices in the admin panel, review the seed before
+   running it, or skip step 3 and create the service cards from
+   admin.html → Services instead.
+4. Confirm the environment variables in Vercel (see section 2) and deploy.
 4. Open `/admin.html` and log in. Under **Pages**, tick **Portfolio** and press
    **Save visibility** when you want the portfolio to go live.
 
@@ -103,7 +117,7 @@ Requires Node.js 20.9 or newer. There are no dependencies to install.
 
 ```bash
 npm run dev     # http://localhost:5199 with an in-memory database
-npm test        # unit and API tests (34), no network needed
+npm test        # unit and API tests (41), no network needed
 npm run build   # regenerates lib/ssr/templates.js and builds dist/
 ```
 
@@ -170,7 +184,9 @@ Browser ──GET /store──▶ Vercel ──rewrite──▶ /api/ssr?page=st
 | `/api/config` | GET | public | site settings and page visibility |
 | `/api/config` | PUT | admin | saves site settings and page visibility |
 | `/api/products` | GET | public / admin | listed products; the admin sees all |
-| `/api/products` | PUT, POST | admin | update prices and listing, create a product |
+| `/api/products` | PUT, POST | admin | update prices and listing, create a product, or delete (`{kind:'delete', id}`) |
+| `/api/services` | GET | public / admin | active service cards; the admin sees all |
+| `/api/services` | PUT, POST | admin | update, create or delete the /services page cards |
 | `/api/portfolio` | GET | public / admin | active projects, logos, testimonials; the admin sees all |
 | `/api/portfolio` | PUT | admin | save projects, logos and testimonials |
 | `/api/orders` | POST | public | submits a package order or a contact enquiry |
@@ -186,7 +202,7 @@ Browser ──GET /store──▶ Vercel ──rewrite──▶ /api/ssr?page=st
 ├── templates/              # the 7 public pages, as source for the SSR function
 ├── api/                    # Vercel serverless functions (ES modules)
 │   ├── ssr/ admin-login/ config/ products/
-│   ├── portfolio/ orders/ stats/ sitemap/
+│   ├── services/ portfolio/ orders/ stats/ sitemap/
 ├── lib/server/             # database access, config, admin auth, error handling
 ├── lib/ssr/                # render.js and templates.js (generated)
 ├── js/site.js              # public pages: navigation, cart, orders, page-view tracking

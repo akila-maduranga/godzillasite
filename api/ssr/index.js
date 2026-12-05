@@ -24,6 +24,15 @@ async function loadProducts() {
   }
 }
 
+async function loadServices() {
+  try {
+    const rows = await supa('services?select=id,icon,title,description,features,link&active=eq.true&order=sort.asc,id.asc', { role: 'anon', ...FAST });
+    return Array.isArray(rows) ? rows : [];
+  } catch {
+    return []; // the renderer shows an "updated soon" notice
+  }
+}
+
 async function loadPortfolio() {
   const q = '?select=*&active=eq.true&order=sort.asc,id.asc';
   try {
@@ -51,11 +60,12 @@ async function ssr(req, res) {
     return res.status(302).end();
   }
 
-  const [products, portfolio] = await Promise.all([
+  const [products, services, portfolio] = await Promise.all([
     page === 'store' ? loadProducts() : [],
+    page === 'services' ? loadServices() : [],
     page === 'portfolio' ? loadPortfolio() : { projects: [], logos: [], testimonials: [] },
   ]);
-  const out = renderPage(page, { config, products, portfolio, base: siteBase(req) });
+  const out = renderPage(page, { config, products, services, portfolio, base: siteBase(req) });
   if (out.status !== 200) return bad(res, out.status, 'Page not found');
 
   res.setHeader('Content-Type', 'text/html; charset=utf-8');

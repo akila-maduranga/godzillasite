@@ -22,6 +22,7 @@ before(async () => {
   H.portfolio = (await load('../api/portfolio/index.js')).default;
   H.orders = (await load('../api/orders/index.js')).default;
   H.stats = (await load('../api/stats/index.js')).default;
+  H.services = (await load('../api/services/index.js')).default;
   H.sitemap = (await load('../api/sitemap/index.js')).default;
   H.ssr = (await load('../api/ssr/index.js')).default;
   H.auth = await load('../lib/server/auth.js');
@@ -295,4 +296,84 @@ test('ssr: unknown pages are 404 and every page key renders', async () => {
     assert.equal(r.status, 200, page);
     assert.match(r.text, /<html[\s\S]*<\/html>/, page);
   }
+});
+
+
+// ---------- services ----------
+test('services: public GET lists only active cards, admin GET lists all', async () => {
+  const pub = await call(H.services);
+  assert.equal(pub.status, 200);
+  assert.ok(Array.isArray(pub.body) && pub.body.length);
+  assert(pub.body.every(x => x.active !== false));
+
+  // deactivate one card, then check it disappears from the public list
+  const id = pub.body[0].id;
+  await call(H.services, { method: 'PUT', headers: adminHeaders(), body: { services: [{ id, active: false }] } });
+  const pub2 = await call(H.services);
+  assert(!pub2.body.some(x => x.id === id));
+  const adm = await call(H.services, { headers: adminHeaders() });
+  assert(adm.body.some(x => x.id === id));
+  await call(H.services, { method: 'PUT', headers: adminHeaders(), body: { services: [{ id, active: true }] } });
+});
+
+test('services: create, edit and delete a card (admin only)', async () => {
+  const created = await call(H.services, {
+    method: 'POST', headers: adminHeaders(),
+    body: { service: { title: 'Motion Graphics & Animation', icon: 'film', description: 'Test card', features: ['Motion', '3D'] } },
+  });
+  assert.equal(created.status, 201);
+  const id = created.body.id;
+  assert.equal(id, 'motion-graphics-animation');
+  assert.deepEqual(created.body.features, ['Motion', '3D']);
+
+  const upd = await call(H.services, {
+    method: 'PUT', headers: adminHeaders(),
+    body: { services: [{ id, description: 'Updated text', features: ['3D'] }] },
+  });
+  assert.equal(upd.status, 200);
+  assert.equal(upd.body.updated, 1);
+
+  const del = await call(H.services, { method: 'POST', headers: adminHeaders(), body: { kind: 'delete', id } });
+  assert.equal(del.status, 200);
+  const adm = await call(H.services, { headers: adminHeaders() });
+  assert(!adm.body.some(x => x.id === id));
+});
+
+test('services: unauthenticated writes are rejected', async () => {
+  assert.equal((await call(H.services, { method: 'POST', body: { service: { title: 'x' } } })).status, 401);
+  assert.equal((await call(H.services, { method: 'PUT', body: { services: [] } })).status, 401);
+});
+
+test('services: bad input gives clear 400s', async () => {
+  const r = await call(H.services, { method: 'POST', headers: adminHeaders(), body: { service: { description: 'no title' } } });
+  assert.equal(r.status, 400);
+  assert.match(r.body.error, /title/);
+});
+
+test('ssr: services page renders the seeded cards from the database', async () => {
+  const r = await call(H.ssr, { query: { page: 'services' } });
+  assert.equal(r.status, 200);
+  assert.match(r.text, /Social Media Strategy/);
+  assert.match(r.text, /id="services-grid"/);
+  assert.match(r.text, /aria-label="Enquire about Content Creation"/);
+  // the state block carries the services for client-side re-render if needed
+  assert.match(r.text, /"services":\s*\[/);
+});
+
+test('stats: dashboard payload carries the detailed fields', async () => {
+  const s = await call(H.stats, { headers: adminHeaders() });
+  assert.equal(s.status, 200);
+  for (const k of ['totalViews', 'uniqueVisitors', 'viewsToday', 'ordersCount', 'newOrders', 'wonOrders',
+                   'revenue', 'lastOrder', 'statusCounts', 'topReferrers', 'productsTotal', 'productsActive',
+                   'servicesTotal', 'servicesActive', 'topProducts', 'orders']) {
+    assert.ok(k in s.body, k);
+  }
+});
+
+test('products: delete removes a product (admin only)', async () => {
+  const del = await call(H.products, { method: 'POST', headers: adminHeaders(), body: { kind: 'delete', id: 'label' } });
+  assert.equal(del.status, 200);
+  const adm = await call(H.products, { headers: adminHeaders() });
+  assert(!adm.body.some(p => p.id === 'label'));
+  assert.equal((await call(H.products, { method: 'POST', body: { kind: 'delete', id: 'label' } })).status, 401);
 });

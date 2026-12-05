@@ -12,11 +12,12 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 
 const TABLES = [
   'site_config', 'products', 'orders', 'page_views', 'portfolio_projects',
-  'client_logos', 'testimonials', 'login_attempts',
+  'client_logos', 'testimonials', 'login_attempts', 'services',
 ];
 const PK = {
   site_config: 'key', products: 'id', orders: 'id', page_views: 'id',
   portfolio_projects: 'id', client_logos: 'id', testimonials: 'id', login_attempts: 'id',
+  services: 'id',
 };
 
 // ---- seed parsing: read the INSERT statements out of supabase/seed.sql ----
@@ -49,14 +50,26 @@ export function seedFromSql(file = join(HERE, '..', 'supabase', 'seed.sql')) {
   const sql = readFileSync(file, 'utf8');
   const db = Object.fromEntries(TABLES.map(t => [t, []]));
   const counters = {};
-  const re = /insert into (\w+)\s*\(([^)]*)\)\s*values\s*([\s\S]*?)\s*on conflict/gi;
-  let m;
-  while ((m = re.exec(sql))) {
-    const table = m[1];
-    const cols = m[2].split(',').map(s => s.trim());
+  // statements are split on 'insert into' so inserts without an
+  // 'on conflict' clause (testimonials, services) are parsed too
+  const stmts = sql.split(/(?=insert into )/i).filter(x => /^insert into/i.test(x.trim()));
+  for (let stmt of stmts) {
+    // cut the statement at its first unquoted semicolon (rest of the file is not part of it)
+    let q = false;
+    for (let i = 0; i < stmt.length; i++) {
+      const c = stmt[i];
+      if (c === "'") {
+        if (stmt[i + 1] === "'") { i++; continue; }
+        q = !q;
+      } else if (c === ';' && !q) { stmt = stmt.slice(0, i + 1); break; }
+    }
+    const body = stmt.replace(/^insert into \w+\s*\([^)]*\)\s*values\s*/i, '').replace(/\s*on conflict[\s\S]*$/i, '').replace(/;\s*$/, '');
+    const head = stmt.match(/^insert into (\w+)\s*\(([^)]*)\)\s*values/i);
+    if (!head) continue;
+    const table = head[1];
+    const cols = head[2].split(',').map(s => s.trim());
     const tuples = [];
     let start = -1, depth = 0, quoted = false;
-    const body = m[3];
     for (let i = 0; i < body.length; i++) {
       const c = body[i];
       if (c === "'" ) {
@@ -77,8 +90,11 @@ export function seedFromSql(file = join(HERE, '..', 'supabase', 'seed.sql')) {
       }
       if (table === 'orders') row.id = crypto.randomUUID();
       // column defaults from schema.sql: active boolean not null default true
-      if (['products', 'portfolio_projects', 'client_logos', 'testimonials'].includes(table) && row.active == null) row.active = true;
+      if (['products', 'services', 'portfolio_projects', 'client_logos', 'testimonials'].includes(table) && row.active == null) row.active = true;
       // tags is jsonb: PostgREST returns it parsed
+      if (table === 'services' && typeof row.features === 'string') {
+        try { row.features = JSON.parse(row.features); } catch { row.features = []; }
+      }
       if (table === 'portfolio_projects' && typeof row.tags === 'string') {
         try { row.tags = JSON.parse(row.tags); } catch { row.tags = []; }
       }
@@ -149,7 +165,7 @@ function views(db) {
 // Public (anon key) read policies from supabase/schema.sql
 function publicCanRead(table, row) {
   if (table === 'site_config') return true;
-  if (['products', 'portfolio_projects', 'client_logos', 'testimonials'].includes(table)) return row.active !== false;
+  if (['products', 'services', 'portfolio_projects', 'client_logos', 'testimonials'].includes(table)) return row.active !== false;
   return false;
 }
 

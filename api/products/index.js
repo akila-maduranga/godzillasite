@@ -45,6 +45,11 @@ async function products(req, res) {
 
   if (req.method === 'POST') {
     const p = readBody(req);
+    if (p.kind === 'delete') {
+      if (!p.id) return bad(res, 400, 'id required');
+      await supa(`products?${eqStr(p.id)}`, { method: 'DELETE', prefer: 'return=minimal' });
+      return json(res, 200, { ok: true });
+    }
     if (!p.id || !p.name || !p.pricing) return bad(res, 400, 'id, name and pricing are required');
     const id = String(p.id).trim();
     if (!/^[a-zA-Z0-9_-]{1,80}$/.test(id)) return bad(res, 400, 'id must be 1-80 chars (letters, digits, dash, underscore)');

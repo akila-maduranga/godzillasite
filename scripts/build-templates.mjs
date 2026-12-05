@@ -20,6 +20,7 @@ export const BASE_MARK = '__GC_BASE__';
 export const MARK = {
   head: '<!--GC:HEAD-->',
   shelf: '<!--GC:SHELF-->',
+  services: '<!--GC:SERVICES-->',
   projects: '<!--GC:PROJECTS-->',
   logos: '<!--GC:LOGOS-->',
   testimonials: '<!--GC:TESTIMONIALS-->',
@@ -100,6 +101,13 @@ function transform(page, original) {
       if (!re.test(html)) fail(`store: count badge for "${cat}" not found`);
       html = html.replace(re, `$1${MARK.count(cat)}$2`);
     }
+  }
+  if (page === 'services') {
+    // the whole card grid is data-driven; keep the container, replace the children
+    const at = html.indexOf('id="services-grid"');
+    const openEnd = html.indexOf('>', at) + 1;
+    const closeAt = html.indexOf('</div>', openEnd);
+    html = html.slice(0, openEnd) + MARK.services + html.slice(closeAt);
   }
   if (page === 'portfolio') {
     html = replaceInner(html, 'project-grid', MARK.projects);

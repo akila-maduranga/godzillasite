@@ -23,7 +23,7 @@
   const loggedIn = () => {
     $('#gate').classList.add('hidden');
     $('#panel').classList.remove('hidden');
-    loadStats(); loadPrices(); loadPortfolio(); loadConfig(); loadOrders();
+    loadStats(); loadPrices(); loadPortfolio(); loadConfig(); loadOrders(); loadServices();
   };
 
   // ---------- login ----------
@@ -106,30 +106,93 @@
   }));
   $$('.tab-btn')[0].classList.add('bg-white/10', 'text-white');
 
-  // ---------- dashboard ----------
+  // ---------- dashboard (detailed statistics) ----------
+  const pct = (a, b) => (b > 0 ? Math.round(100 * a / b) + '%' : '–');
+  const daysAgo = n => new Date(Date.now() - n * 24 * 3600 * 1000).toISOString().slice(0, 10);
+  const dayLabel = d => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+
   async function loadStats() {
     try {
       const r = await fetch('/api/stats', { headers: authHeaders() });
       if (r.status === 401) return loggedOut();
       const s = await r.json();
       $('#st-views').textContent = s.totalViews.toLocaleString();
+      $('#st-views-today').textContent = `${s.viewsToday} today`;
       $('#st-visitors').textContent = s.uniqueVisitors.toLocaleString();
+      $('#st-conv').textContent = s.uniqueVisitors ? `≈ ${pct(s.ordersCount, s.uniqueVisitors)} of visitors ordered` : '–';
       $('#st-orders').textContent = s.ordersCount;
       $('#st-new').textContent = s.newOrders ? `(${s.newOrders} new)` : '';
+      $('#st-orders-rate').textContent = s.ordersCount ? `${s.newOrders} new · ${s.wonOrders} won` : '–';
       $('#st-revenue').textContent = fmt(s.revenue);
-      $('#st-pages').innerHTML = (s.topPages || []).slice(0, 6).map(p => `
+      $('#st-avg-order').textContent = s.ordersCount ? `avg ${fmt(s.revenue / s.ordersCount)} / order` : '–';
+      $('#st-today').textContent = s.viewsToday.toLocaleString();
+      $('#st-won').textContent = s.wonOrders;
+      $('#st-catalog').textContent = `${s.productsActive}/${s.productsTotal} products listed · ${s.servicesActive}/${s.servicesTotal} services`;
+      $('#st-last-order').textContent = s.lastOrder
+        ? `${s.lastOrder.customer_name} · ${fmt(s.lastOrder.total)} · ${new Date(s.lastOrder.created_at).toLocaleDateString()}`
+        : 'No orders yet';
+      $('#st-livedate').textContent = 'Updated ' + new Date().toLocaleTimeString();
+
+      // views & visitors per day (bars) — show both series
+      const daily = (s.daily || []).slice(0, 14).reverse();
+      const maxV = Math.max(1, ...daily.map(d => d.views));
+      $('#st-daily').innerHTML = daily.map(d => `
+        <div class="flex items-center gap-3">
+          <span class="w-24 shrink-0 text-white/45">${dayLabel(d.day)}</span>
+          <span class="h-2 flex-1 overflow-hidden rounded-full bg-white/8">
+            <span class="block h-full rounded-full bg-gradient-to-r from-royal to-peri" style="width:${Math.min(100, Math.round(100 * d.views / maxV))}%"></span>
+          </span>
+          <span class="w-28 text-right tabular-nums text-white/60">${d.views} views · ${d.visitors} visitors</span>
+        </div>`).join('') || 'No traffic yet.';
+
+      // orders per day — reuse the orders list already shipped by /api/stats
+      const byDay = new Map();
+      for (const o of (s.orders || [])) {
+        const k = new Date(o.created_at).toISOString().slice(0, 10);
+        const e = byDay.get(k) || { orders: 0, revenue: 0 };
+        if (o.status !== 'archived') { e.orders++; e.revenue += Number(o.total) || 0; }
+        byDay.set(k, e);
+      }
+      const orderRows = [];
+      for (let n = 13; n >= 0; n--) {
+        const k = daysAgo(n);
+        const e = byDay.get(k) || { orders: 0, revenue: 0 };
+        orderRows.push({ day: k, ...e });
+      }
+      const maxO = Math.max(1, ...orderRows.map(r => r.orders));
+      $('#st-orders-daily').innerHTML = orderRows.map(d => `
+        <div class="flex items-center gap-3">
+          <span class="w-24 shrink-0 text-white/45">${dayLabel(d.day)}</span>
+          <span class="h-2 flex-1 overflow-hidden rounded-full bg-white/8">
+            <span class="block h-full rounded-full bg-gradient-to-r from-bio to-peri" style="width:${Math.min(100, Math.round(100 * d.orders / maxO))}%"></span>
+          </span>
+          <span class="w-28 text-right tabular-nums text-white/60">${d.orders} orders · ${fmt(d.revenue)}</span>
+        </div>`).join('');
+
+      $('#st-pages').innerHTML = (s.topPages || []).slice(0, 8).map(p => `
         <div class="flex items-center justify-between gap-3">
           <span class="text-white/80">${esc(p.page)}</span>
           <span class="tabular-nums text-white/45">${p.views} views · ${p.visitors} visitors</span>
         </div>`).join('') || 'No traffic yet.';
-      $('#st-daily').innerHTML = (s.daily || []).slice(0, 14).map(d => `
-        <div class="flex items-center gap-3">
-          <span class="w-24 shrink-0 text-white/45">${new Date(d.day).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>
-          <span class="h-2 flex-1 overflow-hidden rounded-full bg-white/8">
-            <span class="block h-full rounded-full bg-gradient-to-r from-royal to-peri" style="width:${Math.min(100, Math.round(100 * d.views / Math.max(1, s.daily[0].views)))}%"></span>
-          </span>
-          <span class="w-14 text-right tabular-nums text-white/60">${d.views}</span>
-        </div>`).join('') || 'No traffic yet.';
+
+      $('#st-top-products').innerHTML = (s.topProducts || []).slice(0, 8).map(t => `
+        <div class="flex items-center justify-between gap-3">
+          <span class="text-white/80">${esc(t.product)}</span>
+          <span class="tabular-nums text-white/45">${t.times_ordered}× · ${fmt(t.revenue)}</span>
+        </div>`).join('') || 'No orders yet.';
+
+      $('#st-referrers').innerHTML = (s.topReferrers || []).slice(0, 8).map(t => `
+        <div class="flex items-center justify-between gap-3">
+          <span class="truncate text-white/80">${esc(t.referrer || 'direct')}</span>
+          <span class="tabular-nums text-white/45">${t.visitors} visitors</span>
+        </div>`).join('') || 'No referrer data yet.';
+
+      const statuses = ['new', 'contacted', 'won', 'archived'];
+      $('#st-statuses').innerHTML = statuses.map(st => `
+        <div class="rounded-xl border border-white/10 bg-white/[0.03] p-4">
+          <p class="text-[11px] font-semibold uppercase tracking-[0.15em] text-white/45">${st}</p>
+          <p class="font-display mt-1 text-xl font-bold text-white tabular-nums">${(s.statusCounts || {})[st] || 0}</p>
+        </div>`).join('');
     } catch (e) { $('#st-views').textContent = 'unavailable'; }
   }
 
@@ -162,7 +225,10 @@
           <p class="text-[10px] font-semibold uppercase tracking-[0.18em] text-white/40">${esc(p.category)}</p>
           <p class="font-display text-base font-semibold text-white sm:text-lg">${esc(p.name)}</p>
         </div>
-        <label class="flex cursor-pointer items-center gap-2 text-xs text-white/60"><input type="checkbox" class="p-active h-4 w-4 accent-[#70a0e3]" ${p.active ? 'checked' : ''}> Listed</label>
+        <div class="flex items-center gap-3">
+          <label class="flex cursor-pointer items-center gap-2 text-xs text-white/60"><input type="checkbox" class="p-active h-4 w-4 accent-[#70a0e3]" ${p.active ? 'checked' : ''}> Listed</label>
+          <button data-pdel="${esc(p.id)}" class="rounded-xl border border-white/10 px-3 py-1.5 text-xs font-semibold text-red-300/80 hover:border-red-400/40 hover:text-red-300">Delete</button>
+        </div>
       </div>
       <div class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         ${priceRows(p).map(r => `
@@ -192,7 +258,66 @@
     const list = $('#price-list');
     const shown = filter === 'all' ? PRODUCTS : PRODUCTS.filter(p => p.category === filter);
     list.innerHTML = shown.map(productCard).join('') || '<p class="text-sm text-white/45">No products in this category.</p>';
+    $$('[data-pdel]').forEach(btn => btn.addEventListener('click', () => deleteProduct(btn.dataset.pdel)));
   }
+
+  // delete a product (with confirm)
+  async function deleteProduct(id) {
+    const p = PRODUCTS.find(x => x.id === id);
+    if (!confirm(`Delete "${p ? p.name : id}" from the store? This cannot be undone.`)) return;
+    try {
+      const r = await fetch('/api/products', {
+        method: 'POST', headers: authHeaders(),
+        body: JSON.stringify({ kind: 'delete', id }),
+      });
+      const j = await readJson(r);
+      if (r.ok) { priceMsg(`Deleted "${p ? p.name : id}". The store updates within about a minute.`); loadPrices(); }
+      else if (r.status === 401) loggedOut();
+      else priceMsg(j.error || 'Delete failed');
+    } catch (e) { priceMsg('Delete failed: ' + e.message); }
+  }
+  const priceMsgEl = () => $('#price-msg');
+  function priceMsg(text) {
+    const m = priceMsgEl();
+    m.textContent = text;
+    m.classList.remove('hidden');
+    setTimeout(() => m.classList.add('hidden'), 5000);
+  }
+
+  // add-product form
+  $('#price-add').addEventListener('click', () => $('#price-add-form').classList.toggle('hidden'));
+  $('#np-cancel').addEventListener('click', () => $('#price-add-form').classList.add('hidden'));
+  $('#np-create').addEventListener('click', async () => {
+    const name = $('#np-name').value.trim();
+    const standard = Number($('#np-standard').value);
+    if (!name || !Number.isFinite(standard) || standard <= 0) return priceMsg('Name and a standard price are required.');
+    const kind = $('#np-kind').value;
+    const pricing = { kind, standard };
+    if ($('#np-package').value) pricing.packageRate = Number($('#np-package').value);
+    if (kind === 'unit') {
+      if ($('#np-unit').value.trim()) pricing.unit = $('#np-unit').value.trim();
+      pricing.max = Number($('#np-max').value) || 10;
+      pricing.defaultQty = 1;
+    }
+    const body = {
+      id: $('#np-id').value.trim() || name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, ''),
+      category: $('#np-category').value,
+      name,
+      tagline: $('#np-tagline').value.trim(),
+      pricing,
+    };
+    try {
+      const r = await fetch('/api/products', { method: 'POST', headers: authHeaders(), body: JSON.stringify(body) });
+      const j = await readJson(r);
+      if (r.ok) {
+        priceMsg(`Added "${name}" — it appears in the store within about a minute.`);
+        ['np-id', 'np-name', 'np-tagline', 'np-standard', 'np-package', 'np-unit'].forEach(id => $('#' + id).value = '');
+        $('#price-add-form').classList.add('hidden');
+        loadPrices();
+      } else if (r.status === 401) loggedOut();
+      else priceMsg(j.error || 'Create failed');
+    } catch (e) { priceMsg('Create failed: ' + e.message); }
+  });
 
   // bound once: renderPrices() re-runs after every save
   $$('.pfilter').forEach(b => b.addEventListener('click', () => {
@@ -537,6 +662,122 @@
       $('#pf-t-form').classList.add('hidden');
       ['pf-t-quote', 'pf-t-author', 'pf-t-role'].forEach(id => $('#' + id).value = '');
       loadPortfolio();
+    }
+  });
+
+  // ---------- services ----------
+  let SERVICES = [];
+  const ICON_NAMES = { compass: 'Compass', clapperboard: 'Clapperboard', film: 'Film', camera: 'Camera', megaphone: 'Megaphone', users: 'Users' };
+
+  async function loadServices() {
+    try {
+      const r = await fetch('/api/services', { headers: authHeaders() });
+      if (r.status === 401) return loggedOut();
+      const rows = await r.json();
+      if (!Array.isArray(rows)) throw new Error('bad response');
+      SERVICES = rows;
+      renderServices();
+    } catch (e) {
+      $('#svc-list').textContent = 'Could not load services: ' + e.message;
+    }
+  }
+
+  function renderServices() {
+    $('#svc-list').innerHTML = SERVICES.map(svc => `
+      <div class="glass rounded-2xl p-5" data-sid="${esc(svc.id)}">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex min-w-0 items-center gap-3">
+            <span class="glow-border inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-royal/25 to-twilight/25 font-display text-xs font-bold text-white/70">${esc((svc.title || '?').slice(0, 2).toUpperCase())}</span>
+            <div class="min-w-0">
+              <p class="font-display text-base font-semibold text-white">${esc(svc.title)}</p>
+              <p class="mt-0.5 max-w-2xl text-xs text-white/45">${esc(svc.description || '')}</p>
+              <p class="mt-1 text-[10px] uppercase tracking-[0.15em] text-white/35">${esc(ICON_NAMES[svc.icon] || svc.icon)} · ${(svc.features || []).map(esc).join(' · ')}</p>
+            </div>
+          </div>
+          <div class="flex items-center gap-3">
+            <label class="flex cursor-pointer items-center gap-2 text-xs text-white/60"><input type="checkbox" class="s-active h-4 w-4 accent-[#70a0e3]" ${svc.active !== false ? 'checked' : ''}> Listed</label>
+            <button data-sdel="${esc(svc.id)}" class="rounded-xl border border-white/10 px-3 py-1.5 text-xs font-semibold text-red-300/80 hover:border-red-400/40 hover:text-red-300">Delete</button>
+          </div>
+        </div>
+        <div class="svc-edit hidden mt-4 grid gap-3 rounded-xl border border-white/8 bg-white/[0.02] p-4 sm:grid-cols-2">
+          <div class="sm:col-span-2"><label class="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-white/40">Title</label><input class="se-title h-10 w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 text-sm text-white focus:border-peri/50 focus:outline-none" value="${esc(svc.title)}"></div>
+          <div><label class="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-white/40">Icon</label><select class="se-icon h-10 w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 text-sm text-white focus:border-peri/50 focus:outline-none">${Object.entries(ICON_NAMES).map(([v, l]) => `<option value="${v}" ${v === svc.icon ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+          <div><label class="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-white/40">Card link</label><input class="se-link h-10 w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 text-sm text-white focus:border-peri/50 focus:outline-none" value="${esc(svc.link || '')}" placeholder="/contact"></div>
+          <div class="sm:col-span-2"><label class="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-white/40">Description</label><textarea rows="2" class="se-desc w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-white focus:border-peri/50 focus:outline-none">${esc(svc.description || '')}</textarea></div>
+          <div class="sm:col-span-2"><label class="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-white/40">Feature chips (comma-separated)</label><input class="se-features h-10 w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 text-sm text-white focus:border-peri/50 focus:outline-none" value="${esc((svc.features || []).join(', '))}"></div>
+          <div class="sm:col-span-2"><button data-ssave="${esc(svc.id)}" class="justify-self-start rounded-full bg-gradient-to-r from-royal to-twilight px-5 py-2 text-xs font-semibold text-white">Save changes</button></div>
+        </div>
+        <button data-sedit class="mt-3 rounded-xl border border-white/10 px-3 py-1.5 text-xs font-semibold text-white/70 hover:border-peri/40 hover:text-white">Edit</button>
+      </div>`).join('') || '<p class="text-sm text-white/45">No services yet — add the first card.</p>';
+    bindServiceEvents();
+  }
+
+  function svcMsg(text) {
+    const m = $('#svc-msg');
+    m.textContent = text;
+    m.classList.remove('hidden');
+    setTimeout(() => m.classList.add('hidden'), 4000);
+  }
+
+  async function svcCall(body, method = 'POST') {
+    const r = await fetch('/api/services', { method, headers: authHeaders(), body: JSON.stringify(body) });
+    const j = await readJson(r);
+    if (r.status === 401) { loggedOut(); return null; }
+    if (!r.ok) { svcMsg(j.error || 'Request failed'); return null; }
+    return j;
+  }
+
+  function bindServiceEvents() {
+    $$('[data-sdel]').forEach(btn => btn.addEventListener('click', async () => {
+      const svc = SERVICES.find(x => x.id === btn.dataset.sdel);
+      if (!confirm(`Delete the "${svc ? svc.title : btn.dataset.sdel}" card from the services page?`)) return;
+      const ok = await svcCall({ kind: 'delete', id: btn.dataset.sdel });
+      if (ok) { svcMsg('Deleted. The services page updates within about a minute.'); loadServices(); }
+    }));
+    $$('[data-sedit]').forEach(btn => btn.addEventListener('click', () => {
+      const box = btn.closest('[data-sid]').querySelector('.svc-edit');
+      if (box) box.classList.toggle('hidden');
+    }));
+    $$('[data-ssave]').forEach(btn => btn.addEventListener('click', async () => {
+      const card = btn.closest('[data-sid]');
+      const ok = await svcCall({
+        services: [{
+          id: btn.dataset.ssave,
+          title: card.querySelector('.se-title').value.trim(),
+          icon: card.querySelector('.se-icon').value,
+          description: card.querySelector('.se-desc').value.trim(),
+          features: card.querySelector('.se-features').value.split(',').map(x => x.trim()).filter(Boolean),
+          link: card.querySelector('.se-link').value.trim() || undefined,
+        }],
+      }, 'PUT');
+      if (ok) { svcMsg('Service card saved.'); loadServices(); }
+    }));
+    $$('.s-active').forEach(ch => ch.addEventListener('change', () => {
+      const id = ch.closest('[data-sid]').dataset.sid;
+      svcCall({ services: [{ id, active: ch.checked }] }, 'PUT').then(() => svcMsg('Saved.'));
+    }));
+  }
+
+  $('#svc-reload').addEventListener('click', () => loadServices());
+  $('#svc-add').addEventListener('click', () => $('#svc-form').classList.toggle('hidden'));
+  $('#svc-f-cancel').addEventListener('click', () => $('#svc-form').classList.add('hidden'));
+  $('#svc-f-create').addEventListener('click', async () => {
+    const title = $('#svc-f-title').value.trim();
+    if (!title) return svcMsg('A title is required.');
+    const ok = await svcCall({
+      service: {
+        title,
+        icon: $('#svc-f-icon').value,
+        description: $('#svc-f-desc').value.trim(),
+        features: $('#svc-f-features').value.split(',').map(x => x.trim()).filter(Boolean),
+        link: $('#svc-f-link').value.trim() || undefined,
+      },
+    });
+    if (ok) {
+      svcMsg('Service card created — it is live on the services page within about a minute.');
+      ['svc-f-title', 'svc-f-desc', 'svc-f-features', 'svc-f-link'].forEach(id => $('#' + id).value = '');
+      $('#svc-form').classList.add('hidden');
+      loadServices();
     }
   });
 
