@@ -1,0 +1,54 @@
+-- Seed the 16 catalog products extracted from the original site.
+insert into products (id, category, name, tagline, note, icon, sort, pricing) values
+  ('artwork', 'graphic', 'Custom Artwork', 'Single creative artworks, created or retouched to your direction.', '', 'Palette', 0, '{"kind": "unit", "unit": "artwork", "unitPlural": "artworks", "standard": 1800, "bulkMin": 5, "bulkRate": 1500, "packageRate": 1000, "min": 1, "max": 20, "defaultQty": 1}'::jsonb),
+  ('carousel', 'graphic', 'Social Media Carousel', 'Slide-by-slide storytelling for feeds that swipe, priced per page.', 'A 5 page carousel comes to Rs. 3,250 at the standard rate.', 'Layers', 1, '{"kind": "unit", "unit": "page", "unitPlural": "pages", "standard": 650, "packageRate": 450, "min": 1, "max": 10, "defaultQty": 5}'::jsonb),
+  ('digital-card', 'graphic', 'Digital Business Card', 'A tap-to-save card carrying every link you pitch.', '', 'Smartphone', 2, '{"kind": "flat", "standard": 4250}'::jsonb),
+  ('paper-card', 'graphic', 'Paper Business Card', 'Double-sided design delivered as a print-ready PDF.', '', 'CreditCard', 3, '{"kind": "flat", "standard": 2500, "packageRate": 1850, "maxQty": 5}'::jsonb),
+  ('letterhead', 'graphic', 'Letterhead Design', 'Print-ready PDF plus an editable Word format.', '', 'FileText', 4, '{"kind": "flat", "standard": 1850, "packageRate": 1000, "maxQty": 5}'::jsonb),
+  ('flyer', 'graphic', 'Flyer / Leaflet', 'Single-sided promotional leaflet.', '', 'Newspaper', 5, '{"kind": "flat", "standard": 3500, "packageRate": 2500, "maxQty": 10}'::jsonb),
+  ('poster', 'graphic', 'Poster Design', 'A3 and A2 event and advertising posters.', '', 'Frame', 6, '{"kind": "flat", "standard": 3500, "packageRate": 2500, "maxQty": 10}'::jsonb),
+  ('flex-banner', 'graphic', 'Flex Banner / Outdoor Billboard', 'Large format, high-resolution layouts for outdoor printing.', '', 'Megaphone', 7, '{"kind": "flat", "standard": 3500, "packageRate": 2500, "maxQty": 10}'::jsonb),
+  ('rollup', 'graphic', 'Roll-up Banner', 'Exhibition and stall banners that set up in seconds.', '', 'RectangleVertical', 8, '{"kind": "flat", "standard": 3500, "packageRate": 2500, "maxQty": 10}'::jsonb),
+  ('label', 'graphic', 'Product Label', 'Bottle, jar and box label layouts.', '', 'Tag', 9, '{"kind": "flat", "standard": 3500, "packageRate": 2500, "maxQty": 10}'::jsonb),
+  ('box', 'graphic', 'Product Box Design', 'Complete dieline cut setup for print-ready packaging.', '', 'Package', 10, '{"kind": "flat", "standard": 6500, "packageRate": 5500, "maxQty": 5}'::jsonb),
+  ('pouch', 'graphic', 'Pouch / Sachet Design', 'Flexible packaging sheet layouts, ready for production.', '', 'ShoppingBag', 11, '{"kind": "flat", "standard": 3500, "packageRate": 2500, "maxQty": 10}'::jsonb),
+  ('logo-basic', 'logo', 'Basic / Startup Logo', '2 design concepts, delivered in PNG and JPG formats.', '', 'PenTool', 12, '{"kind": "flat", "standard": 3500, "packageRate": 2500, "maxQty": 3}'::jsonb),
+  ('logo-pro', 'logo', 'Professional Logo', '3 unique concepts with color palette, fonts and a business card design.', 'All final deliverables are developed exclusively for the single logo concept you select.', 'Sparkles', 13, '{"kind": "flat", "standard": 10500, "packageRate": 9500, "maxQty": 3}'::jsonb),
+  ('logo-corporate', 'logo', 'Corporate Identity Package', '4+ premium concepts, brand guideline manual, social media kit and stationery design.', 'All final deliverables are developed exclusively for the single logo concept you select.', 'Crown', 14, '{"kind": "flat", "standard": 24500, "packageRate": 23500, "maxQty": 2}'::jsonb),
+  ('web-upload', 'web', 'Product Upload & Catalog Setup', 'Your e-commerce catalog uploaded, tagged and inventory-ready.', '', 'Store', 15, '{"kind": "tiered", "tiers": [{"label": "Up to 15 items", "short": "15", "items": 15, "standard": 4500, "packageRate": 3500}, {"label": "Up to 25 items", "short": "25", "items": 25, "standard": 7000, "packageRate": 6000}, {"label": "Up to 50 items", "short": "50", "items": 50, "standard": 12500, "packageRate": 11500}, {"label": "Up to 100 items", "short": "100", "items": 100, "standard": 22000, "packageRate": 21000}, {"label": "Up to 150 items", "short": "150", "items": 150, "standard": 32000, "packageRate": 31000}]}'::jsonb)
+on conflict (id) do update set name = excluded.name, tagline = excluded.tagline, note = excluded.note, pricing = excluded.pricing, updated_at = now();
+
+insert into site_config (key, value) values ('site', '{"currency": "LKR", "currencySymbol": "Rs.", "packageMinQty": 2, "contactEmail": "godzillagraphic7323@gmail.com", "contactPhone": "+94 77 423 2772", "whatsapp": "https://wa.link/4urkaw", "storeOpen": true}'::jsonb)
+on conflict (key) do update set value = excluded.value, updated_at = now();
+
+
+-- ============ portfolio seed ============
+-- Sample showcase projects (replace/edit from the admin panel).
+insert into portfolio_projects (id, title, client, category, summary, description, image_url, tags, sort) values
+  ('sunrise-tea-brand', 'Sunrise Tea rebrand', 'Sunrise Tea', 'logo', 'A full identity rebuild for a boutique Ceylon tea exporter.', 'Complete logo family, packaging system for three tea lines and a brand guideline manual delivered in four weeks.', 'images/cover-art.webp', '["Logo", "Packaging", "Brand Guide"]', 0),
+  ('colomoto-flyers', 'ColoMoto campaign design', 'ColoMoto', 'graphic', 'A flyer and poster series for a city-wide promotion.', 'A 12-piece flyer, poster and roll-up banner set for a seasonal campaign, print-ready in ten days.', 'images/logo-light.webp', '["Flyer", "Poster", "Print"]', 1),
+  ('lankafe-web', 'LankaFe catalog setup', 'LankaFe', 'web', 'Product upload and catalog setup for a growing online store.', '150 products uploaded, photographed, tagged and inventory-ready, with bulk pricing tiers configured.', 'images/octopus-hero-sm.webp', '["E-commerce", "Catalog", "Web"]', 2)
+on conflict (id) do update set title = excluded.title, summary = excluded.summary, updated_at = now();
+
+-- Client logo wall (sample entries; edit from admin).
+insert into client_logos (name, link, sort) values
+  ('Sunrise Tea', 'https://example.com', 0),
+  ('ColoMoto', 'https://example.com', 1),
+  ('LankaFe', 'https://example.com', 2),
+  ('Aqua Lanka', 'https://example.com', 3),
+  ('Nova Events', 'https://example.com', 4),
+  ('GreenLeaf', 'https://example.com', 5);
+
+-- Testimonials (sample entries; edit from admin).
+insert into testimonials (quote, author, role, rating, sort) values
+  ('They rebuilt our whole brand in a month — packaging, logo, the works. Sales followed within weeks.', 'Dilani Perera', 'Founder, Sunrise Tea', 5, 0),
+  ('Fast, precise and genuinely creative. The campaign set paid for itself on the first weekend.', 'Mohamed Rizvi', 'Marketing Lead, ColoMoto', 5, 1),
+  ('Our catalog went from zero to 150 products, properly tagged and ready to sell. Zero friction.', 'Sanduni Fernando', 'Owner, LankaFe', 5, 2);
+
+-- ============ site config extras ============
+-- Page visibility toggles and the USD fallback currency live in the
+-- 'site' config row. Defaults (all pages visible) are applied by the API
+-- when the keys are missing, so this update is optional but recommended.
+update site_config set value = value || '{"pagesVisible": {"index": true, "agency": true, "services": true, "store": true, "portfolio": false, "process": true, "contact": true}, "usdRate": 305}'::jsonb
+where key = 'site';
+-- portfolio starts hidden: enable it from admin.html → Pages tab when ready.

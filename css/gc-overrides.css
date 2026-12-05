@@ -1,0 +1,170 @@
+/* Godzilla Cinegraph — static-site overlay styles.
+   Fixes and enhancements layered on top of the original compiled CSS:
+   1. unlocks page scrolling (the compiled CSS relies on React wrapper divs)
+   2. mobile menu panel (JS-injected, original design tokens)
+   3. smooth scroll + scroll-behaviour polish
+   4. IntersectionObserver reveal animations replacing the React ones
+   5. respects prefers-reduced-motion */
+
+/* ---- 1. unlock scrolling ---- */
+html {
+  height: auto;
+  overflow-y: auto;
+  scroll-behavior: smooth;
+}
+html, body {
+  overflow-x: clip;
+  overscroll-behavior-y: none;
+}
+body {
+  min-height: 100svh;
+  min-height: 100dvh;
+  overflow: visible;
+}
+/* the app shell must grow with content (compiled 'min-h-svh' is fine, but
+   any accidental fixed height must not clip) */
+body > .flex.min-h-svh {
+  height: auto;
+  min-height: 100svh;
+}
+main { display: block; }
+
+/* header nav safe-area spacing (original had fixed header + body padding classes) */
+
+/* ---- 2. mobile menu ---- */
+#gc-menu {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows .45s cubic-bezier(.32, .72, 0, 1);
+  visibility: hidden;
+}
+#gc-menu[data-open='true'] {
+  grid-template-rows: 1fr;
+  visibility: visible;
+}
+#gc-menu .gc-menu-veil {
+  position: absolute;
+  inset: 0;
+  background: rgba(10, 12, 18, .72);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  opacity: 0;
+  transition: opacity .35s ease;
+}
+#gc-menu[data-open='true'] .gc-menu-veil { opacity: 1; }
+#gc-menu .gc-menu-panel {
+  position: relative;
+  overflow: hidden;
+  margin: 0;
+  padding: 7rem 1.75rem 2.5rem;
+  background: linear-gradient(180deg, rgba(17, 21, 32, .97), rgba(10, 12, 18, .99));
+  border-bottom: 1px solid rgba(255, 255, 255, .08);
+}
+#gc-menu ul { list-style: none; display: flex; flex-direction: column; gap: .4rem; }
+#gc-menu a {
+  display: flex; align-items: center; justify-content: space-between;
+  font-family: var(--font-display);
+  font-size: clamp(1.25rem, 5vw, 1.6rem);
+  font-weight: 600; text-transform: uppercase; letter-spacing: .08em;
+  color: rgba(255, 255, 255, .75);
+  padding: .8rem 1.1rem;
+  border-radius: 1rem;
+  border: 1px solid transparent;
+  transition: color .25s ease, background-color .25s ease, border-color .25s ease, transform .25s ease;
+}
+#gc-menu a:hover, #gc-menu a:focus-visible, #gc-menu a[aria-current='page'] {
+  color: #fff;
+  background: rgba(255, 255, 255, .06);
+  border-color: rgba(255, 255, 255, .12);
+}
+#gc-menu .gc-menu-cta {
+  margin-top: 1.1rem;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 9999px; padding: 1rem 2rem;
+  font-weight: 600; font-size: .95rem;
+  color: #fff;
+  background-image: linear-gradient(to right, var(--color-royal), var(--color-twilight));
+  box-shadow: 0 0 26px rgba(38, 92, 187, .4);
+}
+#gc-menu[hidden] { display: none; }
+
+/* hamburger button open state */
+body[data-menu-open='true'] { overflow: hidden; }
+
+/* ---- 3. reveal animations (JS adds .gc-reveal) ---- */
+.gc-reveal {
+  opacity: 0;
+  transform: translateY(26px);
+  transition: opacity .8s cubic-bezier(.22, .61, .36, 1), transform .8s cubic-bezier(.22, .61, .36, 1);
+  will-change: opacity, transform;
+}
+.gc-reveal.gc-in {
+  opacity: 1;
+  transform: none;
+}
+/* stagger cards inside grids */
+.gc-reveal[style*='--d'] { transition-delay: var(--d); }
+
+/* admin panel uses the same reveal system */
+
+/* ---- 4. reduced motion ---- */
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .gc-reveal { transition: none; opacity: 1; transform: none; }
+  #gc-menu { transition: none; }
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}
+
+/* ---- 5. admin panel scroll fix (uses same compiled css) ---- */
+#gc-admin #panel { min-height: 100svh; }
+
+/* ---- 6. glassmorphism scroll bars ----
+   The site header (and the portfolio filter bar / admin toolbars) sit at the
+   top of the viewport. On scroll they gain a frosted-glass backdrop with a
+   soft bottom border; at the very top they are transparent again. */
+.glass-scroll {
+  position: fixed;
+  transition: background-color .45s ease, box-shadow .45s ease, border-color .45s ease, backdrop-filter .45s ease;
+  border-bottom: 1px solid transparent;
+  z-index: 50;
+}
+.glass-scroll.is-scrolled {
+  background: color-mix(in srgb, #0a0e1a 72%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  backdrop-filter: blur(18px) saturate(150%);
+  border-bottom: 1px solid rgba(255, 255, 255, .08);
+  box-shadow: 0 12px 40px rgba(4, 8, 20, .45);
+}
+/* the portfolio filter pills + admin tab bars are sticky, not fixed */
+.glass-scroll-sticky {
+  transition: background-color .45s ease, box-shadow .45s ease, border-color .45s ease, backdrop-filter .45s ease;
+  border-bottom: 1px solid transparent;
+}
+.glass-scroll-sticky.is-scrolled {
+  background: color-mix(in srgb, #0a0e1a 72%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  backdrop-filter: blur(18px) saturate(150%);
+  border-bottom: 1px solid rgba(255, 255, 255, .08);
+  box-shadow: 0 12px 40px rgba(4, 8, 20, .45);
+}
+/* fallback for browsers without color-mix: solid dark glass */
+@supports not (background: color-mix(in srgb, red 50%, blue)) {
+  .glass-scroll.is-scrolled, .glass-scroll-sticky.is-scrolled {
+    background: rgba(10, 14, 26, .82);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .glass-scroll, .glass-scroll-sticky { transition: none; }
+}
+
+/* mobile cart FAB bump when an item is added */
+@keyframes gc-fab-bump { 0% { transform: translate(-50%, 0) scale(1); } 40% { transform: translate(-50%, 0) scale(1.06); } 100% { transform: translate(-50%, 0) scale(1); } }
+#gc-cart-fab.gc-fab-bump { animation: gc-fab-bump .45s ease; }
+#gc-cart-fab { transform: translate(-50%, 0); }

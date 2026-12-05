@@ -1,0 +1,10 @@
+# Godzilla Cinegraph — robots.txt
+# Allow all public content; keep crawlers out of the admin panel and API.
+
+User-agent: *
+Allow: /
+Disallow: /admin.html
+Disallow: /api/
+
+# Sitemap
+Sitemap: https://godzillacinegraph.vercel.app/sitemap.xml

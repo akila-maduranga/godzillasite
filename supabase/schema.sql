@@ -1,0 +1,170 @@
+-- Godzilla Cinegraph — Supabase schema
+-- Run this in the Supabase SQL editor (or `supabase db push`) once per project.
+
+-- ============ ext ============
+create extension if not exists "pgcrypto";
+
+-- ============ tables ============
+
+-- key/value site configuration, editable from the admin panel.
+-- 'site' is the singleton row general settings (currency, phone, email, toggles…)
+create table if not exists site_config (
+  key        text primary key,
+  value      jsonb not null,
+  updated_at timestamptz not null default now()
+);
+
+-- store products (catalog seeded from the original site; editable from admin).
+create table if not exists products (
+  id          text primary key,                 -- e.g. 'artwork'
+  category    text not null check (category in ('graphic','logo','web')),
+  name        text not null,
+  tagline     text not null default '',
+  note        text,
+  icon        text not null default 'Package',
+  active      boolean not null default true,
+  sort        integer not null default 0,
+  pricing    jsonb not null,                    -- {kind, standard, packageRate, ...}
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+
+-- customer orders: one row per submitted package/contact enquiry.
+create table if not exists orders (
+  id           uuid primary key default gen_random_uuid(),
+  kind         text not null default 'package', -- 'package' | 'contact'
+  customer_name  text not null,
+  email        text not null,
+  phone        text,
+  message      text,
+  items        jsonb not null default '[]',     -- [{productId, name, qty, unitPrice, total}]
+  total        numeric(12,2) not null default 0,
+  currency     text not null default 'LKR',
+  status       text not null default 'new' check (status in ('new','contacted','won','archived')),
+  created_at   timestamptz not null default now()
+);
+
+-- simple, privacy-friendly page-view events (no cookies, no PII).
+create table if not exists page_views (
+  id         bigint generated always as identity primary key,
+  page       text not null,
+  referrer   text,
+  visitor_id text not null,                     -- random per-browser id, not PII
+  session_id text,
+  created_at timestamptz not null default now()
+);
+
+-- ============ portfolio ============
+-- showcase projects on the portfolio page (admin-managed).
+create table if not exists portfolio_projects (
+  id          text primary key,                 -- slug, e.g. 'sunrise-tea-brand'
+  title       text not null,
+  client      text not null default '',
+  category    text not null default 'graphic',  -- graphic | logo | web | other
+  summary     text not null default '',         -- one-line description
+  description text not null default '',         -- fuller case-study paragraph
+  image_url   text,                             -- e.g. 'images/cover-art.webp'
+  link        text,                             -- external case-study/live URL
+  tags        jsonb not null default '[]',     -- ["Logo", "Branding"]
+  active      boolean not null default true,
+  sort        integer not null default 0,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+
+-- client logo wall on the portfolio page (admin-managed).
+create table if not exists client_logos (
+  id          bigint generated always as identity primary key,
+  name        text not null,                    -- client name, used as alt text
+  image_url   text,                             -- optional logo image
+  link        text,                             -- optional client website
+  active      boolean not null default true,
+  sort        integer not null default 0,
+  created_at  timestamptz not null default now()
+);
+
+-- testimonials on the portfolio page (admin-managed).
+create table if not exists testimonials (
+  id          bigint generated always as identity primary key,
+  quote       text not null,
+  author      text not null,
+  role        text not null default '',         -- e.g. 'Founder, Sunrise Tea'
+  rating      integer not null default 5 check (rating between 1 and 5),
+  active      boolean not null default true,
+  sort        integer not null default 0,
+  created_at  timestamptz not null default now()
+);
+
+-- failed admin-login attempts, used by /api/admin-login for rate limiting
+-- (3 failed attempts per IP per hour). Only the serverless API touches this
+-- table with the service_role key; there is deliberately NO public policy.
+create table if not exists login_attempts (
+  id          bigint generated always as identity primary key,
+  ip          text not null,
+  created_at  timestamptz not null default now()
+);
+
+-- purge stale attempts (call occasionally, or use pg_cron if available).
+-- Everything older than an hour is useless for the rate-limit window.
+create or replace function purge_login_attempts() returns void as $$
+  delete from login_attempts where created_at < now() - interval '1 hour';
+$$ language sql;
+
+-- ============ indexes ============
+create index if not exists orders_created_at_idx on orders (created_at desc);
+create index if not exists orders_status_idx   on orders (status);
+create index if not exists products_category_idx on products (category);
+create index if not exists portfolio_active_idx on portfolio_projects (active, sort);
+create index if not exists logos_active_idx on client_logos (active, sort);
+create index if not exists testimonials_active_idx on testimonials (active, sort);
+create index if not exists login_attempts_ip_idx on login_attempts (ip, created_at desc);
+create index if not exists page_views_created_at_idx on page_views (created_at desc);
+create index if not exists page_views_page_idx on page_views (page);
+
+-- ============ RLS ============
+-- The public website only needs: read active products, read site config,
+-- insert orders, insert page views. Everything else goes through the
+-- serverless API which uses the service_role key (bypasses RLS).
+alter table site_config enable row level security;
+alter table products    enable row level security;
+alter table orders       enable row level security;
+alter table page_views   enable row level security;
+
+create policy "public read config"  on site_config for select using (true);
+create policy "public read active"  on products    for select using (active);
+create policy "public read portfolio" on portfolio_projects for select using (active);
+create policy "public read logos"    on client_logos  for select using (active);
+create policy "public read testimonials" on testimonials for select using (active);
+create policy "public insert order" on orders      for insert with check (true);
+create policy "public insert views" on page_views  for insert with check (true);
+
+-- ============ views for statistics ============
+create or replace view v_orders_daily as
+select date_trunc('day', created_at) as day,
+       count(*) as orders,
+       coalesce(sum(total) filter (where status <> 'archived'), 0) as revenue
+from orders
+group by 1
+order by 1 desc;
+
+create or replace view v_views_daily as
+select date_trunc('day', created_at) as day,
+       count(*) as views,
+       count(distinct visitor_id) as visitors
+from page_views
+group by 1
+order by 1 desc;
+
+create or replace view v_top_pages as
+select page, count(*) as views, count(distinct visitor_id) as visitors
+from page_views
+group by 1
+order by 2 desc;
+
+create or replace view v_top_products as
+select item->>'name' as product,
+       count(*) as times_ordered,
+       coalesce(sum((item->>'total')::numeric), 0) as revenue
+from orders, jsonb_array_elements(items) as item
+group by 1
+order by 3 desc;
