@@ -95,9 +95,10 @@ create table if not exists testimonials (
   created_at  timestamptz not null default now()
 );
 
--- failed admin-login attempts, used by /api/admin-login for rate limiting
--- (3 failed attempts per IP per hour). Only the serverless API touches this
--- table with the service_role key; there is deliberately NO public policy.
+-- failed admin-login attempts, used by /api/admin-login for rate limiting:
+-- 3 failed passwords block the IP for 12 hours. Only the serverless API
+-- touches this table with the service_role key; there is deliberately NO
+-- public policy.
 create table if not exists login_attempts (
   id          bigint generated always as identity primary key,
   ip          text not null,
@@ -105,9 +106,9 @@ create table if not exists login_attempts (
 );
 
 -- purge stale attempts (call occasionally, or use pg_cron if available).
--- Everything older than an hour is useless for the rate-limit window.
+-- Anything older than 12 hours is outside the block window.
 create or replace function purge_login_attempts() returns void as $$
-  delete from login_attempts where created_at < now() - interval '1 hour';
+  delete from login_attempts where created_at < now() - interval '12 hours';
 $$ language sql;
 
 -- ============ indexes ============

@@ -136,6 +136,36 @@ function addToCart(id, qty) {
   cartToast(product, qty);
 }
 
+function removeFromCart(id) {
+  const line = cart.get(id);
+  if (!line) return;
+  cart.delete(id);
+  saveCart();
+  renderCart();
+  cartToastRemoved(line.product);
+}
+
+let removedTimer = null;
+function cartToastRemoved(product) {
+  let t = document.getElementById('gc-cart-toast');
+  if (!t) {
+    t = document.createElement('div');
+    t.id = 'gc-cart-toast';
+    t.className = 'gc-cart-toast';
+    t.setAttribute('role', 'status');
+    document.body.appendChild(t);
+  }
+  t.textContent = `Removed ${product.name} from your package`;
+  t.classList.add('is-shown');
+  clearTimeout(removedTimer);
+  removedTimer = setTimeout(() => t.classList.remove('is-shown'), 2200);
+  // fab may now be empty -> hide it
+  if (cartQty() === 0) {
+    const fab = document.getElementById('gc-cart-fab');
+    if (fab) fab.hidden = true;
+  }
+}
+
 function cartTotals() {
   const pkg = packageMode();
   let total = 0, n = 0;
@@ -266,6 +296,13 @@ function refreshPrices() {
   renderCart();
   $$('select[data-currency]').forEach(s => { s.value = getCurrency(); });
 }
+
+// one delegated listener covers remove buttons wherever the cart is drawn
+// (desktop aside, phone drawer, order modal)
+document.addEventListener('click', e => {
+  const btn = e.target.closest('[data-remove]');
+  if (btn) removeFromCart(btn.dataset.remove);
+});
 
 // ---- enquiry form. Replaces the browser prompt() dialogs, which several
 //      in-app browsers block — the enquiry then silently did nothing. ----

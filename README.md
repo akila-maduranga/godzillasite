@@ -38,7 +38,8 @@ content in the first response.
     orders, average order value, catalogue counts, views per day, orders per day,
     top pages, top products, referrers, status breakdown)
 - **Store** with a glassmorphism currency switch (Rs. / $, rate from the site
-  settings) and server-side price calculation for every order.
+  settings), per-item remove buttons in the package (desktop aside and mobile
+  drawer) and server-side price calculation for every order.
 - **Services page** rendered from the `services` table — every card is
   editable from the admin panel, no redeploy needed.
 - **SEO**: a title and description per page, canonical links, Open Graph and
@@ -180,7 +181,7 @@ Browser ──GET /store──▶ Vercel ──rewrite──▶ /api/ssr?page=st
 | Endpoint | Method | Who | Purpose |
 |---|---|---|---|
 | `/api/ssr?page=<key>` | GET | public | renders a page; redirects if the page is hidden |
-| `/api/admin-login` | POST | password | checks the password, returns a 12-hour token |
+| `/api/admin-login` | POST | password | checks the password, returns a 12-hour token; an IP that enters 3 wrong passwords is blocked for 12 hours |
 | `/api/config` | GET | public | site settings and page visibility |
 | `/api/config` | PUT | admin | saves site settings and page visibility |
 | `/api/products` | GET | public / admin | listed products; the admin sees all |

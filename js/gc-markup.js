@@ -139,6 +139,7 @@ function cartLineHTML(l, opts = {}) {
       <p class="text-xs tabular-nums text-white/50">${detail}</p>
     </div>
     <p class="mt-1 text-xs tabular-nums text-white/45">Line total ${m(lineTotal(p, l.qty, pkg))}${discount ? ` <span class="text-peri/80">(Package &amp; Save applied)</span>` : ''}</p>
+    <button type="button" class="gc-remove" data-remove="${esc(p.id)}" aria-label="Remove ${esc(p.name)} from your package">Remove</button>
   </div>`;
 }
 

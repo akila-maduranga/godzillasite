@@ -62,14 +62,22 @@ test('admin login: wrong password is a clear 401, never a 500', async () => {
   assert.match(r.body.error, /Wrong password/);
 });
 
-test('admin login: rate limited after 3 failed attempts, JSON on every step', async () => {
+test('admin login: 3 failed attempts block the IP for 12 hours', async () => {
   const ip = '10.0.0.3';
   const codes = [];
   for (let i = 0; i < 3; i++) codes.push((await call(H.login, { method: 'POST', body: { password: 'x' }, headers: { 'x-forwarded-for': ip } })).status);
   const locked = await login(ip);
   codes.push(locked.status);
   assert.deepEqual(codes, [401, 401, 401, 429]);
-  assert.match(locked.body.error, /Too many/);
+  assert.match(locked.body.error, /12 hours/);
+  // even the correct password is refused while the block is active
+  const whileBlocked = await login(ip);
+  assert.equal(whileBlocked.status, 429);
+  // the block is per IP: another network can still log in
+  const other = await login('10.0.0.4');
+  assert.equal(other.status, 200);
+  // the retry hint is within the 12h window
+  assert.ok(locked.body.retryAfterSeconds > 0 && locked.body.retryAfterSeconds <= 12 * 3600);
 });
 
 test('admin login: missing ADMIN_PASSWORD env explains itself instead of crashing', async () => {
