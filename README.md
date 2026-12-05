@@ -1,115 +1,192 @@
-# Godzilla Cinegraph — Vercel + Supabase deployment
+# Godzilla Cinegraph — SSR site on Vercel + Supabase
 
-Hostable multi-page version of the original single-page site, with:
+Multi-page site for a graphic-design agency with a store ("Package & Save"), a
+portfolio, a password-protected admin panel and Supabase as the database.
 
-- **7 pages**: `/` (home), `/agency.html`, `/services.html`, `/store.html`, `/portfolio.html`, `/process.html`, `/contact.html`
-- **`/admin.html`** — modern admin panel (same design system) protected by an admin password
-  - edit **store prices** (standard / package / bulk / tiered rates, listed/unlisted)
-  - manage the **portfolio**: add/delete showcase projects, client logos and testimonials (live on `/portfolio.html`)
-  - toggle **page visibility**: hide any public page — visitors are redirected home and its links vanish from the navigation
-  - edit **site config** (contact email, phone, WhatsApp, Package&Save threshold, USD rate, store open/closed)
-  - browse **orders** and update their status
-  - live **statistics** (views, unique visitors, orders, pipeline value, top pages, daily views)
-- **Store currency switch**: Rs. / $ (uses the configurable USD rate from site config)
-- **SEO**: per-page titles/descriptions, canonical, Open Graph + Twitter cards, JSON-LD LocalBusiness, `robots.txt`, `humans.txt`, `sitemap.xml`
-- **Supabase backend**: products, portfolio, testimonials, client logos, site config, orders, page-view analytics
-- **All secrets come from Vercel environment variables** — nothing is hard-coded
+This version fixes three problems of the previous build and changes the way the
+pages are delivered:
+
+| Problem | Cause | Fix |
+|---|---|---|
+| Admin login failed with `500 FUNCTION_INVOCATION_FAILED` | The API files mixed `export default` (ES module) syntax with `require(...)`, and there was no `package.json`, so every function crashed on start | All server code is now ES modules (`"type": "module"`), one shared helper library, and a wrapper that answers unexpected errors with a JSON message |
+| Store "Add to cart" did nothing | The cart code looked for elements that the page did not have, and the cart markup had no styling | The cart was rebuilt: one "Add" button per product, a package panel, a floating button and drawer on phones, and an order form instead of browser `prompt()` boxes |
+| Portfolio was always public | Nothing stored the visibility of a page | Page visibility is saved in the site config and enforced on the server. The portfolio starts **hidden**; publish it with the toggle in *Admin → Pages* |
+
+Pages are now **server-side rendered**: Vercel's function `/api/ssr` builds the
+complete HTML of each public page (catalogue, portfolio, contact details,
+navigation) before sending it, so visitors and search engines receive the
+content in the first response.
 
 ---
 
-## Security
+## What you get
 
-The deployment was hardened end-to-end:
+- **7 public pages** with clean URLs: `/`, `/agency`, `/services`, `/store`,
+  `/portfolio`, `/process`, `/contact`. Old links such as `/store.html`
+  permanently redirect to the new URLs.
+- **Admin panel** at `/admin.html`, protected by `ADMIN_PASSWORD`:
+  - store prices (standard / package / bulk / tiered rates, listed or unlisted)
+  - portfolio projects, client logos and testimonials
+  - page visibility per page
+  - site settings (contact email, phone, WhatsApp, package threshold, USD rate,
+    store open or closed)
+  - orders and their status
+  - statistics (views, visitors, orders, pipeline value, top pages)
+- **Store** with a currency switch (Rs. / $, rate from the site settings) and
+  server-side price calculation for every order.
+- **SEO**: a title and description per page, canonical links, Open Graph and
+  Twitter cards, JSON-LD, `robots.txt`, a sitemap that follows page visibility.
+- No secrets in the source: everything comes from environment variables.
 
-- **No SQL injection surface**: the API talks to Supabase through the REST API with parameterized JSON bodies — SQL is never string-built. All filter values (`id=eq.…`) are validated (numeric or `[a-z0-9-]` slugs) and URL-encoded before being placed in a query path.
-- **Stored XSS defense**: every string the public can send (order names, messages, page-view labels, portfolio fields) is length-capped and stripped of control characters server-side, and every `innerHTML` render in the admin panel and public pages goes through an HTML escaper. Verified with an injected `<img onerror>` payload.
-- **URL sanitizing**: logo/project image and link fields accept only `http(s)://` or site-relative paths — `javascript:` URIs are dropped.
-- **Login rate limiting**: 3 failed attempts per IP per hour (tracked in the `login_attempts` table, service-role only). The 4th attempt is rejected with HTTP 429 — even with the correct password.
-- **Config whitelist**: `/api/config` PUT only accepts known keys with validated values.
-- **Security headers** (in `vercel.json`): `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, HSTS, `no-store` on `/api/*` and `admin.html`.
-- **Admin auth**: HMAC-SHA256 signed 12h session tokens; the password never leaves the server; comparison is timing-safe.
+---
 
-> Re-deploying over an existing Supabase project: re-run `supabase/schema.sql` (it adds the new `login_attempts`, portfolio, logos and testimonials tables with `create if not exists` — safe to re-run) and optionally `supabase/seed.sql`.
+## 1. Upgrading an existing deployment
 
-## 1. Supabase setup (one-time)
+Your database and your content stay as they are; nothing has to be migrated.
 
-1. Create a project at [supabase.com](https://supabase.com) (region close to your users).
-2. Open **SQL Editor** and run, in order:
-   - `supabase/schema.sql` — tables, views, RLS policies
-   - `supabase/seed.sql` — the 16 store products and default site config
-3. From **Project Settings → API**, collect:
-   - `Project URL`  → `SUPABASE_URL`
-   - `anon public` key → `SUPABASE_ANON_KEY`
-   - `service_role` key → `SUPABASE_SERVICE_ROLE_KEY`
+1. Replace the project with the contents of this folder and push it to the
+   repository Vercel deploys.
+2. In Supabase → **SQL Editor**, run `supabase/schema.sql` once more. It is safe
+   to re-run. This version also switches on row-level security for the three
+   portfolio tables, which the earlier script defined rules for but never
+   activated.
+3. Confirm the environment variables in Vercel (see section 2) and deploy.
+4. Open `/admin.html` and log in. Under **Pages**, tick **Portfolio** and press
+   **Save visibility** when you want the portfolio to go live.
 
-## 2. Deploy on Vercel
+Do **not** run `supabase/seed.sql` again on a live database: it restores the
+sample products, the sample portfolio and the default settings, which hides the
+portfolio again.
 
-1. Push this folder to a **GitHub repository** (repo layout = this folder's contents).
-2. In Vercel: **Add New → Project → Import** the GitHub repo. No build command is
-   needed — the site is static HTML + serverless functions. Framework preset:
-   *Other*.
-3. Add the environment variables (Project → Settings → Environment Variables):
+## 2. Deploying for the first time
+
+### Supabase
+
+1. Create a project at [supabase.com](https://supabase.com).
+2. In **SQL Editor**, run `supabase/schema.sql` (tables, views, access rules),
+   then `supabase/seed.sql` (16 sample products, sample portfolio, default
+   settings).
+3. Under **Project Settings → API**, copy the project URL, the `anon` public key
+   and the `service_role` key.
+
+### Vercel
+
+1. Push this folder to a GitHub repository (the repository root is this folder).
+2. In Vercel: **Add New → Project**, import the repository, framework preset
+   **Other**, and set the build command to `npm run build`.
+3. Add the environment variables for Production, Preview and Development:
 
    | Name | Value |
    |---|---|
    | `SUPABASE_URL` | `https://xxxxx.supabase.co` |
-   | `SUPABASE_ANON_KEY` | anon public key |
-   | `SUPABASE_SERVICE_ROLE_KEY` | service_role key (**secret — never expose**) |
-   | `ADMIN_PASSWORD` | your chosen admin password |
+   | `SUPABASE_ANON_KEY` | `anon` public key |
+   | `SUPABASE_SERVICE_ROLE_KEY` | `service_role` key — secret, never used in the browser |
+   | `ADMIN_PASSWORD` | the admin panel password |
+   | `SITE_URL` (optional) | your canonical domain, e.g. `https://example.com` |
 
-   Set them for *Production*, *Preview* and *Development*.
-4. Deploy. The site is live at `https://<project>.vercel.app`.
-5. Open `https://<project>.vercel.app/admin.html`, enter the `ADMIN_PASSWORD`,
-   and change prices/config — the public site reads them on next visit.
+   If `ADMIN_PASSWORD` is missing, the login endpoint answers with a clear
+   error message instead of a generic server error.
+
+4. Deploy and open `/admin.html`.
+
+If you use your own domain, also change the `Sitemap:` line in `robots.txt`
+(it is a static file) and set `SITE_URL`.
 
 ## 3. Local development
 
+Requires Node.js 20.9 or newer. There are no dependencies to install.
+
 ```bash
-npm i -g vercel
-vercel dev          # runs pages + /api functions locally
+npm run dev     # http://localhost:5199 with an in-memory database
+npm test        # unit and API tests (34), no network needed
+npm run build   # regenerates lib/ssr/templates.js from templates/*.html
 ```
-(or any static server + a Supabase reachable over the internet for the API layer)
+
+`npm run dev` starts an in-memory stand-in for Supabase filled from
+`supabase/seed.sql`, so the admin panel, the store and the orders work without
+any account. The development admin password is `dev-admin-password`.
+
+To work against your real database, copy `.env.example` to `.env`, fill in the
+values and run `npm run dev` again.
+
+---
+
+## How the pages are served
+
+```
+Browser ──GET /store──▶ Vercel ──rewrite──▶ /api/ssr?page=store
+                                              │  reads config, products (Supabase)
+                                              │  fills templates/store.html on the server
+                                              ◀─ complete HTML, cached at the CDN edge
+```
+
+- `vercel.json` rewrites the seven page URLs and `/sitemap.xml` to the SSR
+  function, and redirects the old `.html` addresses.
+- The source folders `templates/`, `scripts/`, `lib/` and `test/` are not
+  publicly reachable; requests to them are redirected to the home page.
+- `scripts/build-templates.mjs` packs `templates/*.html` into
+  `lib/ssr/templates.js`. Run `npm run build` after editing a template, and
+  commit the generated file.
+- A hidden page answers with a server-side redirect to `/` and is removed from
+  the navigation, the sitemap and the page source. The home page cannot be
+  hidden.
+- HTML responses are cached at the edge for about one minute (and may be served
+  from cache for up to two more minutes while refreshing). After you change
+  prices, page visibility or the portfolio, the public pages can therefore take
+  up to about a minute to update; the admin panel always shows the current data.
+
+## Security
+
+- Admin sessions are HMAC-signed tokens valid for 12 hours; the password itself
+  never leaves the server. Three failed logins from one address within an hour
+  are refused with HTTP 429.
+- Every write to the database goes through the API functions with the
+  `service_role` key. The browser never talks to Supabase directly.
+- Row-level security in Supabase allows the public key to read listed products
+  and the site settings only, and to insert orders and page views.
+- Order totals are calculated on the server from the stored prices; the values
+  sent by the browser are ignored.
+- Text that visitors submit is length-limited and HTML-escaped before it is
+  shown; links in the portfolio accept only `http(s)://` and site-relative
+  addresses.
+- Security headers are set in `vercel.json`.
 
 ## API endpoints
 
-| Endpoint | Method | Auth | Purpose |
+| Endpoint | Method | Who | Purpose |
 |---|---|---|---|
-| `/api/config` | GET | public | site configuration (with safe defaults) |
-| `/api/config` | PUT | admin token | save site config |
-| `/api/products` | GET | public | active products for the store |
-| `/api/products` | PUT | admin token | bulk price/visibility updates |
-| `/api/products` | POST | admin token | create product |
-| `/api/orders` | POST | public | submit package/contact order |
-| `/api/orders` | GET | admin token | list orders |
-| `/api/orders` | PATCH | admin token | update order status |
-| `/api/stats` | POST | public | record page view |
-| `/api/stats` | GET | admin token | dashboard statistics |
-| `/api/admin-login` | POST | password | exchange password for 12h signed token |
-
-## Security notes
-
-- The admin password never leaves the server: `/api/admin-login` verifies it
-  (constant-time compare) and returns a **signed HMAC token** valid 12 hours.
-  The token lives in `sessionStorage` on the admin page only.
-- All admin mutations go through Vercel serverless functions using the
-  `service_role` key, which is never sent to browsers.
-- Supabase RLS lets anonymous visitors only *read active products/config* and
-  *insert orders/page-views* — nothing else.
+| `/api/ssr?page=<key>` | GET | public | renders a page; redirects if the page is hidden |
+| `/api/admin-login` | POST | password | checks the password, returns a 12-hour token |
+| `/api/config` | GET | public | site settings and page visibility |
+| `/api/config` | PUT | admin | saves site settings and page visibility |
+| `/api/products` | GET | public / admin | listed products; the admin sees all |
+| `/api/products` | PUT, POST | admin | update prices and listing, create a product |
+| `/api/portfolio` | GET | public / admin | active projects, logos, testimonials; the admin sees all |
+| `/api/portfolio` | PUT | admin | save projects, logos and testimonials |
+| `/api/orders` | POST | public | submits a package order or a contact enquiry |
+| `/api/orders` | GET, PATCH | admin | lists orders, changes an order status |
+| `/api/stats` | POST | public | records a page view |
+| `/api/stats` | GET | admin | dashboard statistics |
+| `/api/sitemap` | GET | public | sitemap of the visible pages |
 
 ## Project layout
 
 ```
-├── admin.html            # password-protected admin panel
-├── index.html            # home (hero, agency, values, process)
-├── agency.html services.html store.html process.html contact.html
-├── js/site.js            # public runtime: tracking, config, store/cart, orders
-├── js/admin.js           # admin panel logic
-├── api/                  # Vercel serverless functions
-│   ├── _lib.js           # supabase client + admin auth helpers
-│   ├── admin-login/ config/ products/ orders/ stats/
-├── supabase/schema.sql   # tables, views, RLS
-├── supabase/seed.sql     # 16 products + default config
-├── css/ fonts/ images/   # original compiled assets (unchanged)
-├── vercel.json
-└── .env.example
+├── admin.html              # admin panel (static page)
+├── templates/              # the 7 public pages, as source for the SSR function
+├── api/                    # Vercel serverless functions (ES modules)
+│   ├── ssr/ admin-login/ config/ products/
+│   ├── portfolio/ orders/ stats/ sitemap/
+├── lib/server/             # database access, config, admin auth, error handling
+├── lib/ssr/                # render.js and templates.js (generated)
+├── js/site.js              # public pages: navigation, cart, orders, page-view tracking
+├── js/admin.js             # admin panel
+├── js/gc-markup.js         # shared product/portfolio markup and pricing
+├── css/  fonts/  images/   # design assets
+├── scripts/                # build-templates, local dev server, mock database
+├── test/                   # npm test
+├── supabase/schema.sql     # tables, views, access rules (safe to re-run)
+├── supabase/seed.sql       # sample products, portfolio and settings
+├── vercel.json             # rewrites, redirects, headers
+└── package.json
 ```

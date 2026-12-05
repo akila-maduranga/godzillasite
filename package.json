@@ -1,0 +1,15 @@
+{
+  "name": "godzillasite",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Godzilla Cinegraph — SSR site on Vercel serverless functions + Supabase",
+  "type": "module",
+  "engines": {
+    "node": ">=20.9"
+  },
+  "scripts": {
+    "build": "node scripts/build-templates.mjs",
+    "dev": "node scripts/dev-server.mjs",
+    "test": "node scripts/build-templates.mjs && node --test \"test/*.test.mjs\""
+  }
+}

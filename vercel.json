@@ -1,6 +1,18 @@
 {
   "cleanUrls": true,
+  "redirects": [
+    { "source": "/index.html", "destination": "/", "permanent": true },
+    { "source": "/(agency|services|store|portfolio|process|contact)\\.html", "destination": "/$1", "permanent": true },
+    { "source": "/(templates|scripts|test|lib)/(.*)", "destination": "/", "permanent": false }
+  ],
   "rewrites": [
+    { "source": "/", "destination": "/api/ssr?page=index" },
+    { "source": "/agency", "destination": "/api/ssr?page=agency" },
+    { "source": "/services", "destination": "/api/ssr?page=services" },
+    { "source": "/store", "destination": "/api/ssr?page=store" },
+    { "source": "/portfolio", "destination": "/api/ssr?page=portfolio" },
+    { "source": "/process", "destination": "/api/ssr?page=process" },
+    { "source": "/contact", "destination": "/api/ssr?page=contact" },
     { "source": "/sitemap.xml", "destination": "/api/sitemap" }
   ],
   "headers": [
@@ -21,10 +33,15 @@
       ]
     },
     {
+      "source": "/admin",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
+      ]
+    },
+    {
       "source": "/admin.html",
       "headers": [
-        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
-        { "key": "Cache-Control", "value": "no-store" }
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
       ]
     }
   ]

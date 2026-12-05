@@ -176,7 +176,9 @@
 
   async function loadPrices(filter = 'all') {
     try {
-      const r = await fetch('/api/products');
+      // the admin token makes the API return unlisted products too
+      const r = await fetch('/api/products', { headers: authHeaders() });
+      if (r.status === 401) return loggedOut();
       const products = await r.json();
       if (!Array.isArray(products)) throw new Error('bad response');
       PRODUCTS = products;
@@ -189,13 +191,15 @@
   function renderPrices(filter = 'all') {
     const list = $('#price-list');
     const shown = filter === 'all' ? PRODUCTS : PRODUCTS.filter(p => p.category === filter);
-    list.innerHTML = shown.map(productCard).join('');
-    $$('.pfilter').forEach(b => b.addEventListener('click', () => {
-      $$('.pfilter').forEach(x => x.classList.remove('border-peri/40', 'text-white'));
-      b.classList.add('border-peri/40', 'text-white');
-      renderPrices(b.dataset.cat);
-    }));
+    list.innerHTML = shown.map(productCard).join('') || '<p class="text-sm text-white/45">No products in this category.</p>';
   }
+
+  // bound once: renderPrices() re-runs after every save
+  $$('.pfilter').forEach(b => b.addEventListener('click', () => {
+    $$('.pfilter').forEach(x => x.classList.remove('border-peri/40', 'text-white'));
+    b.classList.add('border-peri/40', 'text-white');
+    renderPrices(b.dataset.cat);
+  }));
 
   function collectEdits() {
     return $$('[data-pid]').map(el => {
@@ -230,8 +234,8 @@
         method: 'PUT', headers: authHeaders(),
         body: JSON.stringify({ products: edits }),
       });
-      const j = await r.json();
-      if (r.ok) { msg.textContent = `Saved ${j.updated} product(s). Reload the store page to see new prices.`; loadPrices(); }
+      const j = await readJson(r);
+      if (r.ok) { msg.textContent = `Saved ${j.updated} product(s). The store page shows the new prices within about a minute.`; loadPrices(); }
       else if (r.status === 401) loggedOut();
       else msg.textContent = j.error || 'Save failed';
     } catch (e) { msg.textContent = 'Save failed: ' + e.message; }
@@ -277,7 +281,7 @@
         body: JSON.stringify({ value }),
       });
       const j = await r.json();
-      if (r.ok) msg.textContent = 'Config saved — the live site picks it up on next visit.';
+      if (r.ok) { msg.textContent = 'Config saved — the live site picks it up within about a minute.'; CURRENT_CFG = value; }
       else if (r.status === 401) { loggedOut(); return; }
       else msg.textContent = j.error || 'Save failed';
     } catch (e) { msg.textContent = 'Save failed: ' + e.message; }
@@ -289,7 +293,9 @@
 
   async function loadPortfolio() {
     try {
-      const r = await fetch('/api/portfolio');
+      // with the admin token the API also returns unlisted items
+      const r = await fetch('/api/portfolio', { headers: authHeaders() });
+      if (r.status === 401) return loggedOut();
       if (!r.ok) throw new Error('bad status');
       PORTFOLIO = await r.json();
       renderPortfolio();
@@ -490,7 +496,7 @@
       },
     });
     if (ok) {
-      pfMsg('Project created — it is live on the portfolio page.');
+      pfMsg(isVisible('portfolio') ? 'Project created — it is live on the portfolio page.' : 'Project created. The portfolio page is currently hidden — turn it on under Pages.');
       $('#pf-project-form').classList.add('hidden');
       ['pf-p-id', 'pf-p-title', 'pf-p-client', 'pf-p-summary', 'pf-p-desc', 'pf-p-tags', 'pf-p-image', 'pf-p-link'].forEach(id => $('#' + id).value = '');
       loadPortfolio();
@@ -509,7 +515,7 @@
         link: $('#pf-l-link').value.trim() || null,
       },
     });
-    if (ok) { pfMsg('Client logo added — it is live on the portfolio page.'); ['pf-l-name', 'pf-l-image', 'pf-l-link'].forEach(id => $('#' + id).value = ''); loadPortfolio(); }
+    if (ok) { pfMsg(isVisible('portfolio') ? 'Client logo added — it is live on the portfolio page.' : 'Client logo added. The portfolio page is currently hidden — turn it on under Pages.'); ['pf-l-name', 'pf-l-image', 'pf-l-link'].forEach(id => $('#' + id).value = ''); loadPortfolio(); }
   });
 
   // add-testimonial form
@@ -540,12 +546,14 @@
     ['store', 'Store'], ['portfolio', 'Portfolio'], ['process', 'Process'], ['contact', 'Contact'],
   ];
 
+  const isVisible = key => key === 'index' || !CURRENT_CFG.pagesVisible || CURRENT_CFG.pagesVisible[key] !== false;
+
   function renderPages(cfg) {
     const vis = cfg.pagesVisible || {};
     $('#pages-list').innerHTML = PAGES.map(([key, label]) => `
-      <label class="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-white/10 bg-white/[0.03] px-5 py-4">
-        <span class="text-sm font-medium text-white/85">${label}</span>
-        <input type="checkbox" data-page="${key}" class="pg-vis h-5 w-5 accent-[#70a0e3]" ${vis[key] !== false ? 'checked' : ''}>
+      <label class="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-white/10 bg-white/[0.03] px-5 py-4 ${key === 'index' ? 'opacity-60' : ''}">
+        <span class="text-sm font-medium text-white/85">${label}${key === 'portfolio' ? '<span class="mt-0.5 block text-xs font-normal text-white/45">Hidden until you switch it on</span>' : ''}</span>
+        <input type="checkbox" data-page="${key}" class="pg-vis h-5 w-5 accent-[#70a0e3]" ${vis[key] !== false ? 'checked' : ''} ${key === 'index' ? 'disabled title="The home page cannot be hidden"' : ''}>
       </label>`).join('');
   }
 
@@ -558,7 +566,7 @@
       const r = await fetch('/api/config', { method: 'PUT', headers: authHeaders(), body: JSON.stringify({ value }) });
       const j = await r.json();
       if (r.ok) {
-        msg.textContent = 'Saved — hidden pages now redirect visitors to the home page.';
+        msg.textContent = 'Saved — hidden pages redirect visitors to the home page and leave the navigation. Visitors see the change within about a minute.';
         CURRENT_CFG = value;
       } else if (r.status === 401) { loggedOut(); return; }
       else msg.textContent = j.error || 'Save failed';

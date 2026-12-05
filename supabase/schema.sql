@@ -125,18 +125,30 @@ create index if not exists page_views_page_idx on page_views (page);
 -- The public website only needs: read active products, read site config,
 -- insert orders, insert page views. Everything else goes through the
 -- serverless API which uses the service_role key (bypasses RLS).
-alter table site_config enable row level security;
-alter table products    enable row level security;
-alter table orders       enable row level security;
-alter table page_views   enable row level security;
+-- Every statement below can be re-run on an existing database.
+alter table site_config         enable row level security;
+alter table products            enable row level security;
+alter table orders              enable row level security;
+alter table page_views          enable row level security;
+alter table portfolio_projects  enable row level security;
+alter table client_logos        enable row level security;
+alter table testimonials        enable row level security;
 
-create policy "public read config"  on site_config for select using (true);
-create policy "public read active"  on products    for select using (active);
-create policy "public read portfolio" on portfolio_projects for select using (active);
-create policy "public read logos"    on client_logos  for select using (active);
-create policy "public read testimonials" on testimonials for select using (active);
-create policy "public insert order" on orders      for insert with check (true);
-create policy "public insert views" on page_views  for insert with check (true);
+drop policy if exists "public read config"     on site_config;
+drop policy if exists "public read active"     on products;
+drop policy if exists "public read portfolio"  on portfolio_projects;
+drop policy if exists "public read logos"      on client_logos;
+drop policy if exists "public read testimonials" on testimonials;
+drop policy if exists "public insert order"    on orders;
+drop policy if exists "public insert views"    on page_views;
+
+create policy "public read config"     on site_config        for select using (true);
+create policy "public read active"     on products           for select using (active);
+create policy "public read portfolio"  on portfolio_projects  for select using (active);
+create policy "public read logos"      on client_logos       for select using (active);
+create policy "public read testimonials" on testimonials     for select using (active);
+create policy "public insert order"    on orders             for insert with check (true);
+create policy "public insert views"    on page_views         for insert with check (true);
 
 -- ============ views for statistics ============
 create or replace view v_orders_daily as
