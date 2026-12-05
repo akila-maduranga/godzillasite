@@ -1,12 +1,13 @@
-// Bundles templates/*.html into lib/ssr/templates.js for the SSR function.
+// Bundles templates/*.html into lib/ssr/templates.js for the SSR function,
+// and assembles dist/ — the directory Vercel serves as static files.
 //
-// The HTML pages are NOT deployed as static files: Vercel only serves what is
-// in the project root, and templates/ is redirected away in vercel.json. Every
-// public page is rendered by /api/ssr, which reads the strings generated here
-// and injects the store, the portfolio, the site config and page visibility.
+// The HTML pages are NOT deployed as static files: every public page is
+// rendered by /api/ssr, which reads the strings generated here and injects
+// the store, the portfolio, the site config and page visibility. dist/ only
+// carries the assets those pages need (admin.html, css, js, fonts, images…).
 //
 // Run:  npm run build      (also runs automatically on every Vercel deploy)
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, rmSync, cpSync, existsSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -133,3 +134,23 @@ writeFileSync(target, [
   '',
 ].join('\n'));
 console.log(`build-templates: ${PAGES.length} pages, ${Object.keys(ICONS).length} icons → lib/ssr/templates.js`);
+
+// ---- dist/: the static output Vercel serves (vercel.json#outputDirectory) ----
+// When a project has a build command, Vercel deploys only the output directory
+// (plus the api/ functions), so every public asset must be copied into it.
+const DIST = join(ROOT, 'dist');
+rmSync(DIST, { recursive: true, force: true });
+mkdirSync(DIST, { recursive: true });
+const STATIC = ['admin.html', 'css', 'fonts', 'humans.txt', 'images', 'js', 'robots.txt'];
+for (const item of STATIC) {
+  const from = join(ROOT, item);
+  if (!existsSync(from)) fail(`static asset missing: ${item}`);
+  cpSync(from, join(DIST, item), { recursive: true });
+}
+const distFiles = (() => {
+  let n = 0;
+  const walk = d => { for (const e of readdirSync(d, { withFileTypes: true })) { if (e.isDirectory()) walk(join(d, e.name)); else n++; } };
+  walk(DIST);
+  return n;
+})();
+console.log(`build-templates: ${STATIC.length} assets, ${distFiles} files → dist/`);

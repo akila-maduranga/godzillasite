@@ -73,7 +73,12 @@ portfolio again.
 
 1. Push this folder to a GitHub repository (the repository root is this folder).
 2. In Vercel: **Add New → Project**, import the repository, framework preset
-   **Other**, and set the build command to `npm run build`.
+   **Other**, and set the build command to `npm run build`. `vercel.json`
+   already sets the output directory (`dist`) and the framework preset
+   (`null`, i.e. Other), so the dashboard settings do not have to match —
+   but if the project already exists, make sure no leftover **Output
+   Directory** such as `public` is set in the dashboard, and that the
+   **Build Command** is `npm run build`.
 3. Add the environment variables for Production, Preview and Development:
 
    | Name | Value |
@@ -99,12 +104,13 @@ Requires Node.js 20.9 or newer. There are no dependencies to install.
 ```bash
 npm run dev     # http://localhost:5199 with an in-memory database
 npm test        # unit and API tests (34), no network needed
-npm run build   # regenerates lib/ssr/templates.js from templates/*.html
+npm run build   # regenerates lib/ssr/templates.js and builds dist/
 ```
 
 `npm run dev` starts an in-memory stand-in for Supabase filled from
 `supabase/seed.sql`, so the admin panel, the store and the orders work without
-any account. The development admin password is `dev-admin-password`.
+any account. The development admin password is `dev-admin-password`. If `dist/`
+does not exist yet, `npm run dev` runs the build for you.
 
 To work against your real database, copy `.env.example` to `.env`, fill in the
 values and run `npm run dev` again.
@@ -122,11 +128,15 @@ Browser ──GET /store──▶ Vercel ──rewrite──▶ /api/ssr?page=st
 
 - `vercel.json` rewrites the seven page URLs and `/sitemap.xml` to the SSR
   function, and redirects the old `.html` addresses.
+- The build (`npm run build`) does two things: it packs `templates/*.html` into
+  `lib/ssr/templates.js` for the SSR function, and it assembles `dist/` — the
+  output directory Vercel serves — with `admin.html`, `css`, `js`, `fonts`,
+  `images`, `robots.txt` and `humans.txt`. `dist/` is generated on every
+  deploy, so it is ignored by git.
 - The source folders `templates/`, `scripts/`, `lib/` and `test/` are not
   publicly reachable; requests to them are redirected to the home page.
-- `scripts/build-templates.mjs` packs `templates/*.html` into
-  `lib/ssr/templates.js`. Run `npm run build` after editing a template, and
-  commit the generated file.
+- `lib/ssr/templates.js` is generated; commit it so the SSR function can be
+  traced at deploy time, or just rely on the build running on every deploy.
 - A hidden page answers with a server-side redirect to `/` and is removed from
   the navigation, the sitemap and the page source. The home page cannot be
   hidden.
@@ -172,7 +182,7 @@ Browser ──GET /store──▶ Vercel ──rewrite──▶ /api/ssr?page=st
 ## Project layout
 
 ```
-├── admin.html              # admin panel (static page)
+├── admin.html              # admin panel (copied to dist/ at build time)
 ├── templates/              # the 7 public pages, as source for the SSR function
 ├── api/                    # Vercel serverless functions (ES modules)
 │   ├── ssr/ admin-login/ config/ products/
@@ -182,11 +192,12 @@ Browser ──GET /store──▶ Vercel ──rewrite──▶ /api/ssr?page=st
 ├── js/site.js              # public pages: navigation, cart, orders, page-view tracking
 ├── js/admin.js             # admin panel
 ├── js/gc-markup.js         # shared product/portfolio markup and pricing
-├── css/  fonts/  images/   # design assets
+├── css/  fonts/  images/   # design assets (copied to dist/ at build time)
 ├── scripts/                # build-templates, local dev server, mock database
 ├── test/                   # npm test
 ├── supabase/schema.sql     # tables, views, access rules (safe to re-run)
 ├── supabase/seed.sql       # sample products, portfolio and settings
-├── vercel.json             # rewrites, redirects, headers
+├── dist/                   # build output that Vercel serves (generated, git-ignored)
+├── vercel.json             # outputDirectory, rewrites, redirects, headers
 └── package.json
 ```

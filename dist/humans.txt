@@ -1,0 +1,17 @@
+/* TEAM */
+Creative direction & design: Godzilla Cinegraph.
+Site: godzillagraphic7323@gmail.com
+Phone: +94 77 423 2772
+Location: Sri Lanka.
+
+/* THANKS */
+Typefaces: Inter — Rasmus Andersson (rsms.me/inter)
+Poppins — Indian Type Foundry (google.com/fonts)
+
+/* SITE */
+Last update: 2026/12/05
+Language: English
+Standards: HTML5, CSS3 (Tailwind utility classes), JavaScript (vanilla, no framework)
+Components: IntersectionObserver reveal animations, custom store & cart, admin panel
+Software: Next.js static export (design reference), vanilla JS runtime, Supabase backend, Vercel serverless functions
+Colophon: built with the Godzilla Cinegraph design system (glass cards, peri/royal/twilight palette, glow borders)
