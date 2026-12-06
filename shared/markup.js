@@ -2,7 +2,7 @@
    Everything rendered here comes from the database, i.e. from text the
    admin typed, so every value goes through esc() and every URL through
    safeUrl() before it reaches the page. */
-import { PRODUCT_CATEGORIES, PROJECT_CATEGORIES } from './catalog.js';
+import { PRODUCT_CATEGORIES, PROJECT_CATEGORIES, BUNDLE_KIND } from './catalog.js';
 import { qtyBounds, tierFor, lineTotal, unitPrice } from './pricing.js';
 import { SERVICE_ICON_SVG, UI_SVG } from './icons.js';
 import { esc, safeUrl } from './text.js';
@@ -109,11 +109,10 @@ export function productCardHTML(p, opts = {}) {
   <input type="hidden" class="gc-max" value="${max}">
   <input type="hidden" class="gc-qty-hidden" value="${qty}">
 </article>`;
-  }
+    }
 
   // ---- flat / unit card: price, optional quantity stepper, Add button ----
-  return `<article class="${CARD_SHELL}" data-product="${esc(p.id)}" data-cat="${esc(p.category)}">
-  ${cardHead(p, icons, saveBadge(save, icons))}
+  return `<article class="${CARD_SHELL}" data-product="${esc(p.id)}" data-cat="${esc(p.category)}">  ${cardHead(p, icons, saveBadge(save, icons))}
   <p class="relative mt-3 text-sm leading-relaxed text-mist/70">${esc(p.tagline || '')}</p>
   ${p.note ? `<p class="relative mt-2 text-[11px] leading-relaxed text-white/45">${esc(p.note)}</p>` : ''}
   <div class="relative mt-4">
@@ -133,6 +132,54 @@ export function productCardHTML(p, opts = {}) {
   <input type="hidden" class="gc-max" value="${max}">
 </article>`;
 }
+
+// ---- bundles & offers ----
+// A bundle card lists what it contains, what those services cost separately
+// and what the bundle price saves. `catalogue` is a Map/object of id->product.
+export function bundleCardHTML(p, opts = {}, catalogue) {
+  const icons = opts.icons || {};
+  const m = n => money(n, opts);
+  const pr = p.pricing || {};
+  const get = id => (catalogue && typeof catalogue.get === 'function' ? catalogue.get(id) : (catalogue || {})[id]);
+  const contained = (pr.items || []).map(id => ({ id, product: get(id) })).filter(x => x.product);
+  const separate = contained.reduce((s, x) => s + (Number(x.product.pricing && x.product.pricing.standard) || 0), 0);
+  const price = Number(pr.standard) || 0;
+  const save = separate > price ? Math.round((1 - price / separate) * 100) : 0;
+  const gift = (icons && icons.gift) || UI_SVG.gift;
+  const rows = contained.map(x => `<li class="flex items-center justify-between gap-3 text-[12px] leading-relaxed">
+      <span class="flex min-w-0 items-center gap-2 text-white/70">${(icons && icons.check) || UI_SVG.check}<span class="truncate">${esc(x.product.name)}</span></span>
+      <span class="shrink-0 tabular-nums text-white/45 line-through">${m(x.product.pricing.standard)}</span>
+    </li>`).join('');
+  return `<article class="glass group relative flex flex-col overflow-hidden rounded-2xl p-5 transition-all duration-500 hover:-translate-y-1.5 hover:border-peri/35 hover:shadow-[0_20px_50px_rgba(38,92,187,0.25)] sm:p-6 gc-bundle" data-product="${esc(p.id)}" data-cat="${esc(p.category)}">
+  <div aria-hidden="true" class="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_30%_0%,rgba(38,92,187,0.16),transparent_60%)] opacity-0 transition-opacity duration-500 group-hover:opacity-100"></div>
+  <div class="relative flex items-start justify-between gap-3">
+    <div class="flex min-w-0 items-center gap-3">
+      <span class="glow-border inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-royal/25 to-twilight/25 transition-transform duration-500 group-hover:scale-110 group-hover:-rotate-6"><span class="text-peri">${iconSvg(p.icon || 'Package', icons)}</span></span>
+      <div class="min-w-0">
+        <p class="text-[10px] font-semibold uppercase tracking-[0.18em] text-white/40">${esc(productCategory(p))}</p>
+        <h3 class="font-display mt-0.5 text-base font-semibold leading-tight text-white sm:text-lg">${esc(p.name)}</h3>
+      </div>
+    </div>
+    ${save > 0 ? `<span class="inline-flex shrink-0 items-center gap-1 rounded-full border border-peri/25 bg-peri/10 px-2.5 py-1 text-[10px] font-semibold text-peri">${gift}Save ${save}% separately</span>` : ''}
+  </div>
+  ${p.tagline ? `<p class="relative mt-3 text-sm leading-relaxed text-mist/70">${esc(p.tagline)}</p>` : ''}
+  ${rows ? `<ul class="relative mt-4 space-y-2.5 rounded-xl border border-white/8 bg-black/30 p-3.5">${rows}
+    <li class="flex items-center justify-between gap-3 border-t border-white/8 pt-2.5 text-[12px] font-medium text-white/60"><span>Bought separately</span><span class="tabular-nums line-through">${m(separate)}</span></li>
+  </ul>` : ''}
+  <div class="relative mt-4">
+    <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <span class="font-display text-2xl font-bold text-white"><span class="gc-price inline-block tabular-nums">${m(price)}</span></span>
+      <span class="text-[11px] font-semibold uppercase tracking-[0.14em] text-peri">bundle price</span>
+    </div>
+    ${pr.packageRate != null && pr.packageRate !== pr.standard ? `<p class="gc-pkg mt-2 flex items-center gap-1.5 text-[11px] font-medium text-peri/80">${(icons && icons.lock) || UI_SVG.lock}${m(pr.packageRate)} when bundled with another service</p>` : ''}
+  </div>
+  <div class="relative mt-auto pt-5">
+    <button type="button" class="glow-border gc-add flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-royal to-twilight text-sm font-semibold text-white shadow-[0_0_20px_rgba(38,92,187,0.3)] transition-all duration-300 hover:shadow-[0_0_34px_rgba(74,47,150,0.5)] active:scale-[0.98]" aria-label="Add ${esc(p.name)} to your package">${(icons && icons.plus) || UI_SVG.plus}Add to package</button>
+  </div>
+  <input type="hidden" class="gc-max" value="1">
+</article>`;
+}
+
 
 // one line of the package (desktop aside, phone drawer, enquiry form)
 export function cartLineHTML(l, opts = {}) {

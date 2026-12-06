@@ -66,6 +66,10 @@ other two differ in under 1% of the pixels (animation timing in the hero).
 | Admin edits | One route per table with repeated code | **One generic route** for products, services, projects, client logos and testimonials. The differences between them are described in one table in `server/schema.js`. |
 | Browser scripts | A tree of ES modules loaded one by one | **Three bundled, content-hashed files** (`core`, `store`, `admin`) that the browser may cache for a year. |
 | Portfolio categories | Graphic design, logos, web | Adds **Social Media Management, Content Creation, Branding & Identity, Video & Motion, Ads & Marketing, Other**. |
+| Bundles & offers | — | **New**: the admin panel can compose bundles (a fixed set of services at one price). They appear in their own shelf at the top of the store, list their contents with the separate prices struck through, and show the saving. A bundle counts as its number of contained services toward Package & Save. |
+| Single products could not be added | The Add button crashed on products without a quantity stepper (Digital Business Card and others) | **Fixed**: every card adds; the stepper is only read when it exists. |
+| Store tab counts | "All services" was a hardcoded number | Counts every category (and All) are computed from the live catalogue; bundles never count in the tabs. |
+| Home page | No store CTA | **"Price your own package"** button in the hero, styled as in the reference site; it hides automatically when the store page is switched off. |
 | Order status in the panel | The status dropdown showed one letter per option | Fixed: New, Contacted, Won, Archived. |
 | Phone menu | The open menu covered its own Close button | Fixed: the header button stays reachable and closes the menu. |
 
@@ -134,6 +138,7 @@ three wrong passwords from one network, that network is blocked for 12 hours.
 |---|---|
 | **Dashboard** | Views, visitors, orders, revenue, conversion, orders by status, views and orders per day, top pages, top products, referrers. A warning bar appears here when an environment variable is missing, the database is unreachable or the site is serving the bundled fallback catalogue. |
 | **Store prices** | Edit every price (standard, package, bulk, catalog-size tiers), add a product, delete a product, list or unlist a product, filter the list by category. |
+| **Bundles & offers** | Compose a bundle from the catalogue (pick at least two services), set one bundle price; edit, list or unlist, delete. The store shows what it contains and what it saves. |
 | **Services** | The cards of the `/services` page: title, description, feature chips, icon, link; add, edit, delete, list or unlist. |
 | **Portfolio** | Projects (with title, client, category, summary, description, image, link, tags), client logos and testimonials. |
 | **Pages** | Switch each page on or off. The home page cannot be switched off. |

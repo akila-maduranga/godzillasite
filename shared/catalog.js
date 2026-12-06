@@ -56,6 +56,10 @@ export const ORDER_STATUSES = ['new', 'contacted', 'won', 'archived'];
 
 export const PRICING_KINDS = ['flat', 'unit', 'tiered'];
 
+// Pricing kind for bundles & offers. A bundle is a fixed set of products sold
+// together at one price; its `pricing` is { kind: 'bundle', standard, items }.
+export const BUNDLE_KIND = 'bundle';
+
 // The lucide icons an admin can pick for a service card.
 export const SERVICE_ICONS = {
   compass: 'Compass (strategy)',

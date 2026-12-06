@@ -9,7 +9,7 @@
    the server stores. */
 import { $$, $, CFG, STATE, CUR_KEY, getCurrency, usdRate, readJson, onConfigChange } from './core.js';
 import { esc } from '../shared/text.js';
-import { money, productCardHTML, cartLineHTML } from '../shared/markup.js';
+import { money, productCardHTML, bundleCardHTML, cartLineHTML } from '../shared/markup.js';
 import { lineTotal, tierFor, quote } from '../shared/pricing.js';
 
 const fmt = n => money(n, { currency: getCurrency(), usdRate: usdRate() });
@@ -49,19 +49,22 @@ const cartQty = () => [...cart.values()].reduce((n, l) => n + l.qty, 0);
 const packageMode = () => cartTotals().pkg;
 
 // ---------- product cards ----------
-// one-off flat cards render no stepper; their quantity is always 1
-const oneOffCard = article => !article.querySelector('.gc-qty') && !article.querySelector('.gc-tier-btn');
+// one-off flat cards (and bundles) render no stepper; their quantity is always 1
 
 function bindCard(article) {
   const id = article.dataset.product;
   const max = parseInt((article.querySelector('.gc-max') || {}).value, 10) || 99;
   const qtyEl = article.querySelector('.gc-qty');
   const line = article.querySelector('.gc-line');
-  const getQty = () => parseInt(qtyEl.textContent, 10) || 1;
+  // flat one-off cards (and bundles) have no stepper: quantity is always 1
+  const oneOff = !qtyEl && !article.querySelector('.gc-tier-btn');
+  // read the stepper when it exists; never touch qtyEl when it does not
+  const getQty = () => (oneOff ? 1 : Math.max(1, Math.min(max, parseInt(qtyEl.textContent, 10) || 1)));
   const setQty = q => {
+    if (!qtyEl) return;
     q = Math.max(1, Math.min(max, q));
     qtyEl.textContent = q;
-    line.textContent = fmt(lineTotal(productById(id), q, packageMode()));
+    if (line) line.textContent = fmt(lineTotal(productById(id), q, packageMode()));
   };
 
   // tiered cards (catalog setup): the size buttons pick the tier and update
@@ -102,8 +105,8 @@ function bindCard(article) {
   }
 
   article.querySelector('.gc-add').addEventListener('click', () => {
-    // tiered: quantity of the active size button; one-off: 1; else the stepper
-    const q = tierBtns.length ? parseInt(article.dataset.qty, 10) || 1 : oneOffCard(article) ? 1 : getQty();
+    // tiered: quantity of the active size button; one-off/bundle: 1; else the stepper
+    const q = tierBtns.length ? parseInt(article.dataset.qty, 10) || 1 : getQty();
     addToCart(id, q);
   });
 }
@@ -113,12 +116,22 @@ function bindStore(shelf) {
 }
 
 // (re)draw the product cards — when the server could not render them, or
-// when the currency changes
+// when the currency changes. Bundles need the whole catalogue to show what
+// they contain, so they are drawn with it.
 function renderStore(products) {
   const shelf = document.getElementById('store-shelf');
   if (!shelf || !Array.isArray(products)) return;
   PRODUCTS = products;
-  shelf.innerHTML = products.map(p => productCardHTML(p, priceOpts())).join('');
+  const byId = new Map(products.map(p => [p.id, p]));
+  const plain = products.filter(p => !(p.pricing && p.pricing.kind === 'bundle'));
+  const bundles = products.filter(p => p.pricing && p.pricing.kind === 'bundle');
+  const priceOpt = { ...priceOpts(), icons: (STATE && STATE.icons) || {} };
+  let html = '';
+  if (bundles.length) {
+    html += `<div class="gc-bundles"><p class="mb-3 text-[11px] font-semibold uppercase tracking-[0.3em] text-peri">Bundles &amp; offers</p><div class="grid gap-4 sm:grid-cols-2 sm:gap-5">${bundles.map(p => bundleCardHTML(p, priceOpt, byId)).join('')}</div></div>`;
+  }
+  html += plain.map(p => productCardHTML(p, priceOpt)).join('');
+  shelf.innerHTML = html;
   shelf.dataset.currency = getCurrency();
   bindStore(shelf);
   applyStoreOpen();

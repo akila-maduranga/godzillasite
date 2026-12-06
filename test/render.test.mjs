@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setup, call } from './helpers.mjs';
 import { renderPage, pageKey, jsonForScript } from '../server/render.js';
+import { lineTotal, quote } from '../shared/pricing.js';
 import { handler as ssrRoute } from '../server/routes/ssr.js';
 import { handler as sitemap } from '../server/routes/sitemap.js';
 import { handler as orders } from '../server/routes/orders.js';
@@ -70,6 +71,38 @@ test('the store page: one card per product, real icons, a Service per product in
   assert.equal(graph['@graph'].every(x => x['@type'] === 'Service' && x.offers.priceCurrency === 'LKR'), true);
   const prices = [...html.matchAll(/class="tabular-nums gc-price">([^<]+)</g)].map(m => m[1]);
   assert.equal(prices.length > 0, true);
+});
+
+test('the store page: bundles have their own shelf, contents and savings', () => {
+  const { html } = renderPage('store', data());
+  const bundles = SEED_DATA.products.filter(p => p.pricing.kind === 'bundle');
+  assert.equal(bundles.length >= 2, true);
+  assert.equal((html.match(/gc-bundle\b/g) || []).length, bundles.length);
+  assert.equal(html.includes('Bundles &amp; offers'), true);
+  // the Print Starter Kit: 2500 + 1850 + 3500 = 7850 separate, 7000 bundled => 11%
+  assert.equal(html.includes('Print Starter Kit'), true);
+  assert.equal(/Save 11% separately/.test(html), true);
+  assert.equal(html.includes('Bought separately</span><span class="tabular-nums line-through">Rs. 7,850'), true);
+  // bundles are excluded from the category tab counts
+  const plain = SEED_DATA.products.filter(p => p.pricing.kind !== 'bundle');
+  const all = Number((html.match(/text-white\/75">(\d+)</) || [])[1]);
+  const graphic = Number((html.match(/store-tab-graphic[\s\S]*?text-white\/30">(\d+)</) || [])[1]);
+  assert.equal(all, plain.length);
+  assert.equal(graphic, plain.filter(p => p.category === 'graphic').length);
+});
+
+test('pricing: a bundle is one price and counts its contents toward Package & Save', async () => {
+  const byId = new Map(SEED_DATA.products.map(p => [p.id, p]));
+  const kit = byId.get('bundle-print-starter');
+  assert.equal(kit.pricing.kind, 'bundle');
+  // one bundle line is priced once, not per contained service
+  assert.equal(lineTotal(kit, 1, false), 7000);
+  assert.equal(lineTotal(kit, 1, true), 7000);
+  // but it counts as 3 items toward the Package & Save threshold
+  const q = quote([{ productId: 'bundle-print-starter', qty: 1 }], byId, { packageMinQty: 3 });
+  assert.equal(q.ok, true);
+  assert.equal(q.packageMode, true);
+  assert.equal(q.lines[0].total, 7000);
 });
 
 test('the services page: one card per service with its icon', () => {

@@ -220,6 +220,7 @@ import { esc } from '../shared/text.js';
     fillSelects();
     renderDashboard();
     renderPrices();
+    renderBundles();
     renderServices();
     renderPortfolio();
     renderPages();
@@ -229,13 +230,14 @@ import { esc } from '../shared/text.js';
   }
   // the panel is usable but empty when the bootstrap failed
   function renderLists() {
-    renderPrices(); renderServices(); renderPortfolio(); renderOrders();
+    renderPrices(); renderBundles(); renderServices(); renderPortfolio(); renderOrders();
   }
 
   // ---------- dropdowns driven by shared/catalog.js ----------
   const options = (pairs, selected, label) => pairs.map(([value, text]) => `<option value="${esc(value)}" ${value === selected ? 'selected' : ''}>${esc(label ? label(text) : text)}</option>`).join('');
   function fillSelects() {
     $('#np-category').innerHTML = options(Object.entries(PRODUCT_CATEGORIES), 'graphic');
+    $('#bdl-f-category').innerHTML = options(Object.entries(PRODUCT_CATEGORIES), 'graphic');
     $('#pf-p-category').innerHTML = options(Object.entries(PROJECT_CATEGORIES).map(([k, v]) => [k, v.label]), 'graphic');
     $('#svc-f-icon').innerHTML = options(Object.entries(SERVICE_ICONS), 'compass');
     // the category filter of the store prices tab
@@ -373,8 +375,9 @@ import { esc } from '../shared/text.js';
 
   function renderPrices() {
     const list = $('#price-list');
-    const shown = priceFilter === 'all' ? DATA.products : DATA.products.filter(p => p.category === priceFilter);
-    list.innerHTML = shown.length ? shown.map(productCard).join('') : '<p class="text-sm text-white/45">No products in this category.</p>';
+    // bundles have their own tab; the prices tab edits plain products
+    const pool = priceFilter === 'all' ? plainProducts() : plainProducts().filter(p => p.category === priceFilter);
+    list.innerHTML = pool.length ? pool.map(productCard).join('') : '<p class="text-sm text-white/45">No products in this category.</p>';
     // delegated: the list is re-rendered after every save
     if (!list.dataset.bound) {
       list.dataset.bound = '1';
@@ -463,6 +466,124 @@ import { esc } from '../shared/text.js';
   });
 
   $('#price-reload').addEventListener('click', () => refresh().catch(() => {}));
+
+  // ---------- bundles & offers ----------
+  const BUNDLE_KIND = 'bundle';
+  const isBundle = p => p.pricing && p.pricing.kind === BUNDLE_KIND;
+  const plainProducts = () => DATA.products.filter(p => !isBundle(p));
+  const bundles = () => DATA.products.filter(isBundle);
+
+  // checkbox grid of every listed plain product, for picking bundle contents
+  function bundleItemChoices(selectedIds) {
+    const selected = new Set(selectedIds || []);
+    return plainProducts().map(p => `
+      <label class="flex cursor-pointer items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-sm text-white/80">
+        <input type="checkbox" class="bdl-item h-4 w-4 accent-[#70a0e3]" value="${esc(p.id)}" ${selected.has(p.id) ? 'checked' : ''}>
+        <span class="min-w-0 flex-1 truncate">${esc(p.name)}</span>
+        <span class="shrink-0 text-xs tabular-nums text-white/45">${fmt(p.pricing && p.pricing.standard)}</span>
+      </label>`).join('') || '<p class="text-xs text-white/45">Add plain products first — a bundle needs at least two of them.</p>';
+  }
+
+  function renderBundles() {
+    const list = $('#bdl-list');
+    if (!list) return;
+    list.innerHTML = bundles().map(p => {
+      const contained = (p.pricing.items || []).map(id => plainProducts().find(x => x.id === id)).filter(Boolean);
+      const separate = contained.reduce((s, x) => s + (Number(x.pricing.standard) || 0), 0);
+      const price = Number(p.pricing.standard) || 0;
+      const save = separate > price ? Math.round((1 - price / separate) * 100) : 0;
+      return `
+      <div class="glass rounded-2xl p-5" data-bid="${esc(p.id)}">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p class="text-[10px] font-semibold uppercase tracking-[0.18em] text-white/40">${esc(PRODUCT_CATEGORIES[p.category] || p.category)} · bundle</p>
+            <p class="font-display text-base font-semibold text-white sm:text-lg">${esc(p.name)}</p>
+            <p class="mt-1 text-xs text-white/45">${esc(p.tagline || '')}</p>
+          </div>
+          <div class="flex items-center gap-3">
+            <span class="font-display text-lg font-bold text-bio-bright tabular-nums">${fmt(price)}</span>
+            ${save > 0 ? `<span class="rounded-full border border-peri/25 bg-peri/10 px-2.5 py-1 text-[10px] font-semibold text-peri">saves ${save}%</span>` : ''}
+            <label class="flex cursor-pointer items-center gap-2 text-xs text-white/60"><input type="checkbox" class="b-active h-4 w-4 accent-[#70a0e3]" ${p.active !== false ? 'checked' : ''}> Listed</label>
+            <button data-bdel="${esc(p.id)}" class="rounded-xl border border-white/10 px-3 py-1.5 text-xs font-semibold text-red-300/80 hover:border-red-400/40 hover:text-red-300">Delete</button>
+          </div>
+        </div>
+        <div class="mt-3 flex flex-wrap gap-1.5">
+          ${contained.map(x => `<span class="rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 text-[11px] font-medium text-white/60">${esc(x.name)} <span class="tabular-nums text-white/35">${fmt(x.pricing.standard)}</span></span>`).join('') || '<span class="text-xs text-white/40">Contains services that are no longer in the catalogue.</span>'}
+          ${separate ? `<span class="rounded-full border border-white/8 px-3 py-1 text-[11px] text-white/45">separately ${fmt(separate)}</span>` : ''}
+        </div>
+        <div class="gc-editor hidden mt-4 grid gap-4 rounded-xl border border-white/8 bg-white/[0.02] p-4 sm:grid-cols-2" data-open="bundle:${esc(p.id)}">
+          <div><label class="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-white/40">Name</label><input class="be-name h-10 w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 text-sm text-white focus:border-peri/50 focus:outline-none" value="${esc(p.name)}"></div>
+          <div><label class="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-white/40">Bundle price (Rs.)</label><input type="number" min="0" class="be-price h-10 w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 text-sm tabular-nums text-white focus:border-peri/50 focus:outline-none" value="${p.pricing.standard ?? ''}"></div>
+          <div class="sm:col-span-2"><label class="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-white/40">Tagline</label><input class="be-tagline h-10 w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 text-sm text-white focus:border-peri/50 focus:outline-none" value="${esc(p.tagline || '')}"></div>
+          <div class="sm:col-span-2">
+            <p class="mb-2 text-[10px] font-semibold uppercase tracking-[0.15em] text-white/40">Services in this bundle</p>
+            <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">${bundleItemChoices(p.pricing.items)}</div>
+          </div>
+          <div class="sm:col-span-2"><button data-bsave="${esc(p.id)}" class="rounded-full bg-gradient-to-r from-royal to-twilight px-5 py-2 text-xs font-semibold text-white">Save bundle</button></div>
+        </div>
+        <button data-bedit="${esc(p.id)}" class="mt-3 rounded-xl border border-white/10 px-3 py-1.5 text-xs font-semibold text-white/70 hover:border-peri/40 hover:text-white">Edit</button>
+      </div>`;
+    }).join('') || '<p class="text-sm text-white/45">No bundles yet — create the first offer with “+ Add bundle”.</p>';
+  }
+
+  const bdlTab = $('#tab-bundles');
+  bdlTab.addEventListener('click', async e => {
+    const edit = e.target.closest('[data-bedit]');
+    if (edit) { bdlTab.querySelector(`.gc-editor[data-open="bundle:${edit.dataset.bedit}"]`)?.classList.toggle('hidden'); return; }
+    const del = e.target.closest('[data-bdel]');
+    if (del) {
+      const b = bundles().find(x => x.id === del.dataset.bdel);
+      if (!confirm(`Delete the "${b ? b.name : del.dataset.bdel}" bundle? This cannot be undone.`) || !writable()) return;
+      await commit('/api/products?id=' + encodeURIComponent(del.dataset.bdel), { method: 'DELETE' }, () => say('bdl-msg', 'Bundle deleted.'));
+      return;
+    }
+    const save = e.target.closest('[data-bsave]');
+    if (save) {
+      const card = save.closest('.glass');
+      const items = $$('.bdl-item', card).filter(i => i.checked).map(i => i.value);
+      if (items.length < 2) return say('bdl-msg', 'Pick at least two services for the bundle.', true);
+      if (!writable()) return;
+      const p = bundles().find(x => x.id === save.dataset.bsave);
+      const pricing = { kind: BUNDLE_KIND, standard: Number(card.querySelector('.be-price').value) || (p && p.pricing.standard) || 0, items };
+      await commit('/api/products?id=' + encodeURIComponent(save.dataset.bsave), { method: 'PUT', body: {
+        name: card.querySelector('.be-name').value.trim(), tagline: card.querySelector('.be-tagline').value.trim(), pricing,
+      } }, () => say('bdl-msg', 'Bundle saved — the store shows it within about a minute.'));
+    }
+  });
+  bdlTab.addEventListener('change', e => {
+    const box = e.target.closest('.b-active');
+    if (!box) return;
+    const card = e.target.closest('[data-bid]');
+    if (!writable()) { box.checked = !box.checked; return; }
+    commit('/api/products?id=' + encodeURIComponent(card.dataset.bid), { method: 'PUT', body: { active: box.checked } }, () => say('bdl-msg', box.checked ? 'Bundle listed in the store.' : 'Bundle removed from the store.'));
+  });
+
+  $('#bdl-reload').addEventListener('click', () => refresh().catch(() => {}));
+  $('#bdl-add').addEventListener('click', () => {
+    $('#bdl-f-items').innerHTML = bundleItemChoices();
+    $('#bdl-form').classList.toggle('hidden');
+  });
+  $('#bdl-f-cancel').addEventListener('click', () => $('#bdl-form').classList.add('hidden'));
+  $('#bdl-f-create').addEventListener('click', async () => {
+    const name = $('#bdl-f-name').value.trim();
+    const price = Number($('#bdl-f-price').value);
+    const items = $$('#bdl-f-items .bdl-item').filter(i => i.checked).map(i => i.value);
+    if (!name || !Number.isFinite(price) || price <= 0) return say('bdl-msg', 'A name and a bundle price are required.', true);
+    if (items.length < 2) return say('bdl-msg', 'Pick at least two services for the bundle.', true);
+    if (!writable()) return;
+    await commit('/api/products', { method: 'POST', body: {
+      id: $('#bdl-f-id').value.trim() || undefined,
+      category: $('#bdl-f-category').value,
+      name,
+      tagline: $('#bdl-f-tagline').value.trim(),
+      pricing: { kind: BUNDLE_KIND, standard: price, items },
+    } }, () => {
+      say('bdl-msg', `Added "${name}" — it appears in the store's bundles shelf within about a minute.`);
+      for (const id of ['bdl-f-id', 'bdl-f-name', 'bdl-f-tagline', 'bdl-f-price']) $('#' + id).value = '';
+      $$('#bdl-f-items .bdl-item').forEach(i => { i.checked = false; });
+      $('#bdl-form').classList.add('hidden');
+    });
+  });
 
   // ---------- site config ----------
   // do not overwrite the form while the admin is still typing in it

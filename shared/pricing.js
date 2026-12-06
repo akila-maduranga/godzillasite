@@ -5,8 +5,9 @@
    A product's `pricing` object has a `kind`:
      flat   — one price per order line (optionally a lower bundled rate)
      unit   — price per unit, with optional bulk and bundled rates
-     tiered — the quantity selects a tier (e.g. 15 / 25 / 50 items) */
-import { PRICING_KINDS } from './catalog.js';
+     tiered — the quantity selects a tier (e.g. 15 / 25 / 50 items)
+     bundle — a fixed set of other products sold together at one price */
+import { PRICING_KINDS, BUNDLE_KIND } from './catalog.js';
 
 const num = v => (Number.isFinite(Number(v)) ? Number(v) : 0);
 
@@ -21,8 +22,16 @@ export function isPackageMode(totalQty, packageMinQty) {
   return totalQty >= (num(packageMinQty) || 2);
 }
 
+// a bundle holds several services at once: it counts as that many items
+// toward Package & Save (buying a package is bundling in itself)
+export function lineQty(product, qty) {
+  const pr = product.pricing || {};
+  return pr.kind === BUNDLE_KIND ? Math.max(1, (pr.items || []).length) * qty : qty;
+}
+
 export function unitPrice(product, qty, packageMode) {
   const pr = product.pricing || {};
+  if (pr.kind === BUNDLE_KIND) return num(pr.standard);
   if (pr.kind === 'tiered') {
     const t = tierFor(pr, qty);
     return t ? num(packageMode && t.packageRate != null ? t.packageRate : t.standard) : 0;
@@ -33,6 +42,7 @@ export function unitPrice(product, qty, packageMode) {
 
 export function lineTotal(product, qty, packageMode) {
   const pr = product.pricing || {};
+  if (pr.kind === BUNDLE_KIND) return unitPrice(product, qty, packageMode) * qty;
   if (pr.kind === 'tiered') return unitPrice(product, qty, packageMode);
   return unitPrice(product, qty, packageMode) * qty;
 }
@@ -67,11 +77,12 @@ export function quote(rawItems, productsById, { packageMinQty = 2 } = {}) {
     return { ok: false, error: 'Some services in your package are no longer available. Please reload the store and try again.' };
   }
 
-  const pkg = isPackageMode(items.reduce((n, i) => n + i.qty, 0), packageMinQty);
+  const pkg = isPackageMode(items.reduce((n, i) => n + lineQty(get(i.productId), i.qty), 0), packageMinQty);
   const lines = items.map(i => {
     const product = get(i.productId);
     const unitPrice_ = Math.round(unitPrice(product, i.qty, pkg));
-    return { productId: i.productId, name: product.name, qty: i.qty, unitPrice: unitPrice_, total: unitPrice_ * (product.pricing.kind === 'tiered' ? 1 : i.qty) };
+    const multiple = product.pricing.kind === BUNDLE_KIND || product.pricing.kind === 'tiered' ? 1 : i.qty;
+    return { productId: i.productId, name: product.name, qty: i.qty, unitPrice: unitPrice_, total: unitPrice_ * multiple };
   });
   return { ok: true, lines, total: lines.reduce((s, l) => s + l.total, 0), packageMode: pkg };
 }
@@ -84,10 +95,17 @@ const cap = n => Math.max(0, Math.min(100000000, Math.round(Number(n) || 0)));
 export function sanitizePricing(pr) {
   const out = {};
   if (!pr || typeof pr !== 'object' || Array.isArray(pr)) return out;
-  if (PRICING_KINDS.includes(pr.kind)) out.kind = pr.kind;
+  if (PRICING_KINDS.includes(pr.kind) || pr.kind === BUNDLE_KIND) out.kind = pr.kind;
   for (const k of ['unit', 'unitPlural', 'label']) if (pr[k] != null && String(pr[k]).trim()) out[k] = String(pr[k]).trim().slice(0, 40);
   for (const k of AMOUNTS) if (pr[k] != null && Number.isFinite(Number(pr[k]))) out[k] = cap(pr[k]);
   if (Array.isArray(pr.includes)) out.includes = pr.includes.slice(0, 12).map(x => String(x).slice(0, 120));
+  // bundle: the ids of the products it contains (2–10, stored as slugs)
+  if (Array.isArray(pr.items) && pr.kind === BUNDLE_KIND) {
+    out.items = pr.items.slice(0, 10)
+      .map(x => typeof x === 'object' && x != null ? x.id : x)
+      .map(x => String(x == null ? '' : x).toLowerCase().trim().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80))
+      .filter(Boolean);
+  }
   if (Array.isArray(pr.tiers)) {
     out.tiers = pr.tiers.slice(0, 20).filter(t => t && typeof t === 'object').map(t => {
       const r = {};

@@ -35,10 +35,15 @@ create table if not exists products (
   icon        text not null default 'Package',
   active      boolean not null default true,
   sort        integer not null default 0,
-  pricing    jsonb not null,                    -- {kind, standard, packageRate, ...}
-  created_at  timestamptz not null default now(),
+  pricing    jsonb not null default '{}'::jsonb,   -- {kind: flat|unit|tiered|bundle, standard, ...}
+  created_at timestamptz not null default now(),
   updated_at  timestamptz not null default now()
 );
+-- A bundle product's pricing holds {kind:'bundle', standard, items:[ids]}.
+-- The check keeps the four pricing kinds the shared pricing engine knows.
+alter table products drop constraint if exists products_pricing_kind_check;
+alter table products add constraint products_pricing_kind_check
+  check ((pricing->>'kind') is null or (pricing->>'kind') in ('flat','unit','tiered','bundle'));
 
 -- customer orders: one row per submitted package/contact enquiry.
 create table if not exists orders (

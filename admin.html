@@ -53,6 +53,7 @@
       <nav class="-mx-1 flex w-full items-center gap-1 overflow-x-auto px-1 pb-1 sm:mx-0 sm:w-auto sm:gap-2 sm:overflow-visible sm:pb-0">
         <button data-tab="dash" class="tab-btn rounded-full px-4 py-2 text-xs font-semibold text-white/70 transition-colors duration-300 hover:text-white sm:text-sm">Dashboard</button>
         <button data-tab="prices" class="tab-btn rounded-full px-4 py-2 text-xs font-semibold text-white/70 transition-colors duration-300 hover:text-white sm:text-sm">Store prices</button>
+        <button data-tab="bundles" class="tab-btn rounded-full px-4 py-2 text-xs font-semibold text-white/70 transition-colors duration-300 hover:text-white sm:text-sm">Bundles &amp; offers</button>
         <button data-tab="services" class="tab-btn rounded-full px-4 py-2 text-xs font-semibold text-white/70 transition-colors duration-300 hover:text-white sm:text-sm">Services</button>
         <button data-tab="portfolio" class="tab-btn rounded-full px-4 py-2 text-xs font-semibold text-white/70 transition-colors duration-300 hover:text-white sm:text-sm">Portfolio</button>
         <button data-tab="pages" class="tab-btn rounded-full px-4 py-2 text-xs font-semibold text-white/70 transition-colors duration-300 hover:text-white sm:text-sm">Pages</button>
@@ -159,6 +160,43 @@
       </div>
       <div id="price-list" class="mt-6 grid gap-4"></div>
       <p id="price-msg" class="mt-4 hidden text-xs text-peri/90"></p>
+    </section>
+
+    <!-- ============ bundles & offers ============ -->
+    <section id="tab-bundles" class="tab hidden">
+      <div class="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 class="font-display text-3xl font-bold uppercase tracking-tight text-white sm:text-4xl">Bundles &amp; offers</h1>
+          <p class="mt-2 max-w-2xl text-sm text-mist/70">Sell several services together at one price. Each bundle appears in its own shelf at the top of the store page, lists what it contains, and shows what the customer saves against buying the services separately.</p>
+        </div>
+        <div class="flex gap-3">
+          <button id="bdl-add" class="rounded-full border border-white/10 bg-white/[0.03] px-5 py-2.5 text-sm font-semibold text-white/70 transition-colors duration-300 hover:text-white">+ Add bundle</button>
+          <button id="bdl-reload" class="rounded-full border border-white/10 bg-white/[0.03] px-5 py-2.5 text-sm font-semibold text-white/70 transition-colors duration-300 hover:text-white">Reload</button>
+        </div>
+      </div>
+
+      <div id="bdl-form" class="glass mt-6 hidden rounded-2xl p-6">
+        <p class="font-display text-lg font-semibold text-white">New bundle</p>
+        <p class="mt-1 text-xs text-white/45">Pick the services it contains and set one bundle price. The saving is shown on the card automatically.</p>
+        <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div><label class="mb-1.5 block text-xs font-semibold uppercase tracking-[0.15em] text-white/45">ID (slug)</label><input id="bdl-f-id" class="h-11 w-full rounded-xl border border-white/10 bg-white/[0.04] px-3.5 text-sm text-white placeholder:text-white/25 focus:border-peri/50 focus:outline-none" placeholder="brand-refresh-bundle"></div>
+          <div><label class="mb-1.5 block text-xs font-semibold uppercase tracking-[0.15em] text-white/45">Name</label><input id="bdl-f-name" class="h-11 w-full rounded-xl border border-white/10 bg-white/[0.04] px-3.5 text-sm text-white placeholder:text-white/25 focus:border-peri/50 focus:outline-none" placeholder="Brand Refresh Bundle"></div>
+          <div><label class="mb-1.5 block text-xs font-semibold uppercase tracking-[0.15em] text-white/45">Category</label><select id="bdl-f-category" class="h-11 w-full rounded-xl border border-white/10 bg-white/[0.04] px-3.5 text-sm text-white focus:border-peri/50 focus:outline-none"></select></div>
+          <div class="sm:col-span-2"><label class="mb-1.5 block text-xs font-semibold uppercase tracking-[0.15em] text-white/45">Tagline</label><input id="bdl-f-tagline" class="h-11 w-full rounded-xl border border-white/10 bg-white/[0.04] px-3.5 text-sm text-white placeholder:text-white/25 focus:border-peri/50 focus:outline-none" placeholder="Everything a rebrand needs, one order."></div>
+          <div><label class="mb-1.5 block text-xs font-semibold uppercase tracking-[0.15em] text-white/45">Bundle price (Rs.)</label><input id="bdl-f-price" type="number" min="0" class="h-11 w-full rounded-xl border border-white/10 bg-white/[0.04] px-3.5 text-sm text-white focus:border-peri/50 focus:outline-none" placeholder="7000"></div>
+        </div>
+        <div class="mt-5">
+          <p class="mb-2 block text-xs font-semibold uppercase tracking-[0.15em] text-white/45">Services in this bundle (pick at least two)</p>
+          <div id="bdl-f-items" class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3"></div>
+        </div>
+        <div class="mt-5 flex gap-3">
+          <button id="bdl-f-create" class="glow-border rounded-full bg-gradient-to-r from-royal to-twilight px-6 py-2.5 text-sm font-semibold text-white shadow-[0_0_24px_rgba(38,92,187,0.35)]">Create bundle</button>
+          <button id="bdl-f-cancel" class="rounded-full border border-white/10 px-5 py-2.5 text-sm font-semibold text-white/60 hover:text-white">Cancel</button>
+        </div>
+      </div>
+
+      <div id="bdl-list" class="mt-6 grid gap-4"></div>
+      <p id="bdl-msg" class="mt-4 hidden text-xs text-peri/90"></p>
     </section>
 
     <!-- ============ services ============ -->

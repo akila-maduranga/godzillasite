@@ -8,7 +8,8 @@
 import { LAYOUTS, ICONS } from './layouts.generated.js';
 import { DEFAULT_CONFIG, PAGES, SITE, pageKey as toPageKey } from '../shared/catalog.js';
 import { esc } from '../shared/text.js';
-import { filterButtonsHTML, money, productCardHTML, serviceCardHTML, projectHTML, logoHTML, testimonialHTML } from '../shared/markup.js';
+import { filterButtonsHTML, money, productCardHTML, bundleCardHTML, serviceCardHTML, projectHTML, logoHTML, testimonialHTML } from '../shared/markup.js';
+import { BUNDLE_KIND } from '../shared/catalog.js';
 
 export { toPageKey as pageKey };
 
@@ -111,9 +112,16 @@ export function renderPage(page, data) {
   const { portfolio } = ctx;
   let shelf;
   if (page === 'store') {
-    const cards = products.map(p => productCardHTML(p, opts)).join('\n');
+    // bundles & offers are shown in their own shelf at the top; plain
+    // products below, exactly as the tabs' counts say
+    const byId = new Map(products.map(p => [p.id, p]));
+    const bundles = products.filter(p => p.pricing && p.pricing.kind === BUNDLE_KIND);
+    const plain = products.filter(p => !(p.pricing && p.pricing.kind === BUNDLE_KIND));
+    const bundleCards = bundles.map(p => bundleCardHTML(p, opts, byId)).join('\n');
+    const cards = plain.map(p => productCardHTML(p, opts)).join('\n');
     shelf = (config.storeOpen === false ? '<p class="gc-store-closed gc-notice glass rounded-2xl p-5">The store is temporarily closed for new orders. Please contact us directly.</p>' : '')
-      + (cards || `<p class="gc-notice glass rounded-2xl p-5">Our service catalogue is being updated. Please email <a class="gc-link" href="mailto:${esc(config.contactEmail)}">${esc(config.contactEmail)}</a> or WhatsApp us for a quote.</p>`);
+      + (bundleCards ? `<div class="gc-bundles"><p class="mb-3 text-[11px] font-semibold uppercase tracking-[0.3em] text-peri">Bundles &amp; offers</p><div class="grid gap-4 sm:grid-cols-2 sm:gap-5">${bundleCards}</div></div>` : '')
+      + (cards || `${bundleCards ? '' : `<p class="gc-notice glass rounded-2xl p-5">Our service catalogue is being updated. Please email <a class="gc-link" href="mailto:${esc(config.contactEmail)}">${esc(config.contactEmail)}</a> or WhatsApp us for a quote.</p>`}`);
   }
   const servicesHTML = ctx.services.map((s, i) => serviceCardHTML(s, i)).join('\n');
 
@@ -129,7 +137,13 @@ export function renderPage(page, data) {
         case 'H': out += headBlock(page, ctx); break;
         case 'J': out += jsonLd(page, ctx); break;
         case 'C': out += contact[token.slice(2)](config); break;
-        case 'N': out += String(products.filter(p => p.category === token.slice(2)).length); break;
+        // tab counts: bundles have their own shelf, so they never count in the tabs
+        case 'N': {
+          const cat = token.slice(2);
+          const plain = products.filter(p => !(p.pricing && p.pricing.kind === BUNDLE_KIND));
+          out += String(cat === 'all' ? plain.length : plain.filter(p => p.category === cat).length);
+          break;
+        }
         case 'S': out += shelf; break;
         case 'V': out += servicesHTML || `${EMPTY}Our service lines are being updated — email us or WhatsApp for details.</p>`; break;
         case 'F': out += filterButtonsHTML(); break;

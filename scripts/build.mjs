@@ -118,6 +118,11 @@ function prepare(page, original) {
       if (!re.test(html)) fail(`store: count badge for "${cat}" not found`);
       html = html.replace(re, `$1${countMark(cat)}$2`);
     }
+    // the "All services" badge has its own class (text-white/75); 'all'
+    // counts every plain product — bundles sit in their own shelf, not in the tabs
+    const allRe = /(id="store-tab-all"[^>]*>[\s\S]*?<span class="ml-1\.5 tabular-nums text-white\/75">)\d+(<\/span>)/;
+    if (!allRe.test(html)) fail('store: count badge for "all" not found');
+    html = html.replace(allRe, `$1${countMark('all')}$2`);
   }
   if (page === 'services') {
     // the whole card grid is data-driven; keep the container, replace the children
@@ -210,7 +215,7 @@ for (const page of PAGE_KEYS) {
   ICONS = { ...ICONS, ...icons };
   const layout = compile(html);
   // every dynamic region the renderer fills must exist exactly once
-  const needed = ['H', ...(page === 'store' ? ['S', 'N:graphic', 'N:logo', 'N:web'] : []), ...(page === 'services' ? ['V'] : []), ...(page === 'portfolio' ? ['F', 'P', 'G', 'T'] : [])];
+  const needed = ['H', ...(page === 'store' ? ['S', 'N:all', 'N:graphic', 'N:logo', 'N:web'] : []), ...(page === 'services' ? ['V'] : []), ...(page === 'portfolio' ? ['F', 'P', 'G', 'T'] : [])];
   for (const slot of needed) {
     if (layout.t.filter(x => x === slot).length !== 1) fail(`${page}: slot ${slot} must appear exactly once`);
   }

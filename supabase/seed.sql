@@ -20,6 +20,14 @@ insert into products (id, category, name, tagline, note, icon, sort, pricing) va
   ('logo-corporate', 'logo', 'Corporate Identity Package', '4+ premium concepts, brand guideline manual, social media kit and stationery design.', 'All final deliverables are developed exclusively for the single logo concept you select.', 'Crown', 14, '{"kind": "flat", "standard": 24500, "packageRate": 23500, "maxQty": 2}'::jsonb),
   ('web-upload', 'web', 'Product Upload & Catalog Setup', 'Your e-commerce catalog uploaded, tagged and inventory-ready.', '', 'Store', 15, '{"kind": "tiered", "includes": ["Product title, detailed description and pricing setup", "Product image optimization: resizing and web compression", "Correct category and tag mapping", "Inventory setup: stock quantity and SKU assignment"], "tiers": [{"label": "Up to 15 items", "short": "15", "items": 15, "standard": 4500, "packageRate": 3500}, {"label": "Up to 25 items", "short": "25", "items": 25, "standard": 7000, "packageRate": 6000}, {"label": "Up to 50 items", "short": "50", "items": 50, "standard": 12500, "packageRate": 11500}, {"label": "Up to 100 items", "short": "100", "items": 100, "standard": 22000, "packageRate": 21000}, {"label": "Up to 150 items", "short": "150", "items": 150, "standard": 32000, "packageRate": 31000}]}'::jsonb)
 on conflict (id) do update set name = excluded.name, tagline = excluded.tagline, note = excluded.note, pricing = excluded.pricing, updated_at = now();
+-- Two bundles & offers so the store's offer shelf is not empty on a fresh
+-- install. A bundle's pricing holds the ids of the products it contains.
+insert into products (id, category, name, tagline, note, icon, sort, pricing) values
+  ('bundle-print-starter', 'graphic', 'Print Starter Kit', 'Business cards, letterhead and a flyer designed as one consistent set.', '', 'Package', 16, '{"kind": "bundle", "standard": 7000, "packageRate": 7000, "items": ["paper-card", "letterhead", "flyer"]}'::jsonb),
+  ('bundle-brand-basic', 'logo', 'Startup Brand Kit', 'A startup logo plus matching paper cards — one identity, one order.', '', 'Sparkles', 17, '{"kind": "bundle", "standard": 4900, "packageRate": 4900, "items": ["logo-basic", "paper-card"]}'::jsonb)
+on conflict (id) do update set name = excluded.name, tagline = excluded.tagline, note = excluded.note, pricing = excluded.pricing, updated_at = now();
+
+
 
 insert into site_config (key, value) values
   ('site', '{"currency": "LKR", "currencySymbol": "Rs.", "packageMinQty": 2, "contactEmail": "godzillagraphic7323@gmail.com", "contactPhone": "+94 77 423 2772", "whatsapp": "https://wa.link/4urkaw", "storeOpen": true, "usdRate": 305, "pagesVisible": {"index": true, "agency": true, "services": true, "store": true, "portfolio": false, "process": true, "contact": true}}'::jsonb)
