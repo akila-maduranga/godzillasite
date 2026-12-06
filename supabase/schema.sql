@@ -1,8 +1,19 @@
 -- Godzilla Cinegraph — Supabase schema
--- Run this in the Supabase SQL editor (or `supabase db push`) once per project.
+-- Run this in the Supabase SQL editor (or `supabase db push`).
+-- Every statement is idempotent (if not exists / create or replace / drop
+-- policy first), so the whole file can be re-run on a live database.
 
 -- ============ ext ============
 create extension if not exists "pgcrypto";
+
+-- ============ timestamps ============
+-- updated_at follows every change made through the admin panel or the REST API.
+create or replace function set_updated_at() returns trigger as $$
+  begin
+    new.updated_at = now();
+    return new;
+  end;
+$$ language plpgsql;
 
 -- ============ tables ============
 
@@ -39,10 +50,15 @@ create table if not exists orders (
   message      text,
   items        jsonb not null default '[]',     -- [{productId, name, qty, unitPrice, total}]
   total        numeric(12,2) not null default 0,
-  currency     text not null default 'LKR',
+  currency     text not null default 'LKR',    -- totals are always stored in LKR
+  display_currency text not null default 'LKR', -- currency the customer was viewing
   status       text not null default 'new' check (status in ('new','contacted','won','archived')),
   created_at   timestamptz not null default now()
 );
+-- A database created by an earlier version of this file does not have the
+-- column above yet, and `create table if not exists` leaves an existing table
+-- untouched — so add it here. Without it no new order could be saved.
+alter table orders add column if not exists display_currency text not null default 'LKR';
 
 -- simple, privacy-friendly page-view events (no cookies, no PII).
 create table if not exists page_views (
@@ -110,6 +126,20 @@ create table if not exists login_attempts (
 create or replace function purge_login_attempts() returns void as $$
   delete from login_attempts where created_at < now() - interval '12 hours';
 $$ language sql;
+
+-- ============ updated_at triggers ============
+drop trigger if exists site_config_updated_at on site_config;
+create trigger site_config_updated_at before update on site_config
+  for each row execute function set_updated_at();
+drop trigger if exists products_updated_at on products;
+create trigger products_updated_at before update on products
+  for each row execute function set_updated_at();
+drop trigger if exists portfolio_projects_updated_at on portfolio_projects;
+create trigger portfolio_projects_updated_at before update on portfolio_projects
+  for each row execute function set_updated_at();
+drop trigger if exists services_updated_at on services;
+create trigger services_updated_at before update on services
+  for each row execute function set_updated_at();
 
 -- ============ indexes ============
 create index if not exists orders_created_at_idx on orders (created_at desc);

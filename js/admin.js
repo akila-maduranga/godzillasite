@@ -1,12 +1,21 @@
 /* Godzilla Cinegraph — admin panel logic.
    Password gate -> POST /api/admin-login -> signed token in sessionStorage.
-   All admin API calls carry `Authorization: Bearer <token>`. */
+   All admin API calls carry `Authorization: Bearer <token>`.
+
+   The panel starts with a single request (GET /api/admin) that returns every
+   editable list, the site config, the dashboard figures and the health of the
+   deployment. Every save goes to a plain REST endpoint and is followed by one
+   fresh bootstrap, so the panel never keeps a second copy of the data. The
+   category and icon dropdowns are rendered from shared/catalog.js — the same
+   list the API validates against. */
+import { ORDER_STATUSES, PAGES, PRODUCT_CATEGORIES, PROJECT_CATEGORIES, SERVICE_ICONS } from '../shared/catalog.js';
+import { esc } from '../shared/text.js';
+
 (() => {
   'use strict';
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const fmt = n => 'Rs. ' + Number(n || 0).toLocaleString('en-US');
-  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const TOKEN_KEY = 'gc_admin_token';
 
   const authHeaders = () => {
@@ -14,19 +23,6 @@
     return t ? { 'Content-Type': 'application/json', Authorization: 'Bearer ' + t } : { 'Content-Type': 'application/json' };
   };
 
-  const loggedOut = () => {
-    sessionStorage.removeItem(TOKEN_KEY);
-    $('#gate').classList.remove('hidden');
-    $('#gate').style.display = '';
-    $('#panel').classList.add('hidden');
-  };
-  const loggedIn = () => {
-    $('#gate').classList.add('hidden');
-    $('#panel').classList.remove('hidden');
-    loadStats(); loadPrices(); loadPortfolio(); loadConfig(); loadOrders(); loadServices();
-  };
-
-  // ---------- login ----------
   // Parse an API response safely: HTML error pages / empty bodies must not
   // throw a confusing "string did not match the expected pattern".
   async function readJson(r) {
@@ -39,6 +35,116 @@
     return { error: `Server returned ${r.status}: ${text.slice(0, 120)}` };
   }
 
+  const loggedOut = () => {
+    sessionStorage.removeItem(TOKEN_KEY);
+    $('#gate').classList.remove('hidden');
+    $('#gate').style.display = '';
+    $('#panel').classList.add('hidden');
+  };
+
+  // ---------- data ----------
+  // Everything below reads from DATA, which is the last /api/admin response.
+  let DATA = { products: [], services: [], projects: [], logos: [], testimonials: [], config: {}, stats: null, orders: [], health: null };
+  let priceFilter = 'all';
+  const config = () => DATA.config || {};
+
+  // One admin call: throws an Error with a readable message when it fails.
+  // An expired token returns to the password gate.
+  async function api(path, { method = 'GET', body } = {}) {
+    let r;
+    try {
+      r = await fetch(path, { method, headers: authHeaders(), body: body === undefined ? undefined : JSON.stringify(body) });
+    } catch (err) {
+      throw new Error(navigator.onLine ? 'Cannot reach the server — try again in a few seconds.' : 'You appear to be offline — check your connection.');
+    }
+    const j = await readJson(r);
+    if (r.status === 401 && sessionStorage.getItem(TOKEN_KEY)) { loggedOut(); throw new Error('Your session has expired — sign in again.'); }
+    if (!r.ok) throw new Error(j.error || `Request failed (${r.status}).`);
+    return j;
+  }
+
+  // Reload every list and repaint all tabs. Inline editors that were open
+  // stay open, so saving one card does not close the next one being edited.
+  async function refresh() {
+    const open = new Set($$('.gc-editor:not(.hidden)').map(el => el.dataset.open));
+    let j;
+    try {
+      j = await api('/api/admin');
+    } catch (e) {
+      renderHealth({ error: e.message });
+      throw e;
+    }
+    DATA = { ...DATA, ...j };
+    renderAll(open);
+  }
+
+  // Run a write and repaint afterwards; failures are reported, never thrown.
+  async function commit(path, options, after) {
+    try {
+      await api(path, options);
+      if (after) after();
+      await refresh();
+      return true;
+    } catch (e) {
+      if (sessionStorage.getItem(TOKEN_KEY)) lastError(e.message);
+      return false;
+    }
+  }
+
+  // ---------- status messages ----------
+  const timers = new Map();
+  function say(id, text, isError) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = text;
+    el.style.color = isError ? '#fca5a5' : '';
+    el.classList.remove('hidden');
+    clearTimeout(timers.get(id));
+    timers.set(id, setTimeout(() => el.classList.add('hidden'), isError ? 9000 : 5000));
+  }
+  // a failed write is shown on the tab that is open
+  function lastError(message) {
+    const tab = $('.tab:not(.hidden)');
+    const el = tab && tab.querySelector('[id$="-msg"]');
+    if (el) { say(el.id, message, true); return; }
+    say('gc-health', message, true);
+  }
+
+  // ---------- health banner ----------
+  // Makes a misconfiguration visible instead of silent: missing environment
+  // variables, an unreachable database, or data being served from the
+  // bundled copy because a table is missing.
+  function renderHealth(override) {
+    const main = $('#panel main');
+    if (!main) return;
+    let box = document.getElementById('gc-health');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'gc-health';
+      box.className = 'gc-banner';
+      box.setAttribute('role', 'status');
+      main.prepend(box);
+    }
+    const h = (override || DATA.health) || {};
+    const problems = [];
+    const notes = [];
+    if (override && override.error) problems.push(esc(override.error));
+    const missing = Object.entries(h.env || {}).filter(([, ok]) => !ok).map(([name]) => name);
+    if (missing.length) problems.push(`Not configured on the server: ${missing.map(m => `<code>${esc(m)}</code>`).join(', ')}. Add ${missing.length > 1 ? 'them' : 'it'} in Vercel → Settings → Environment Variables and redeploy. Saving is disabled until then.`);
+    if (h.database === 'down') problems.push('The database is unreachable, so changes cannot be saved right now. The public site keeps serving the catalogue bundled with this deployment.');
+    if (h.serving === 'seed' && h.database !== 'down') notes.push('The public site is showing the bundled sample catalogue. Run <code>supabase/schema.sql</code> and <code>supabase/seed.sql</code> in the Supabase SQL editor, then reload.');
+    box.innerHTML = [...problems, ...notes].join(' ');
+    box.classList.toggle('is-warn', problems.length > 0);
+    box.hidden = !box.innerHTML;
+  }
+
+  const writable = () => {
+    const h = DATA.health;
+    if (h && h.database === 'down') { lastError('The database is unreachable — nothing was saved. Try again in a few minutes.'); return false; }
+    return true;
+  };
+
+  // ---------- login ----------
   $('#login-form').addEventListener('submit', async e => {
     e.preventDefault();
     const msg = $('#gate-msg');
@@ -58,10 +164,7 @@
       if (r.ok && j.token) {
         sessionStorage.setItem(TOKEN_KEY, j.token);
         $('#admin-pass').value = '';
-        loggedIn();
-      } else if (r.status === 429) {
-        msg.textContent = j.error || 'Too many attempts — try again in an hour.';
-        msg.classList.remove('hidden');
+        await enter();
       } else {
         msg.textContent = j.error || 'Wrong password';
         msg.classList.remove('hidden');
@@ -77,25 +180,31 @@
 
   $('#logout').addEventListener('click', loggedOut);
 
+  // Show the panel and load it. When the bootstrap itself fails the panel is
+  // still shown, with the reason in the health banner.
+  async function enter() {
+    $('#gate').classList.add('hidden');
+    $('#panel').classList.remove('hidden');
+    try { await refresh(); } catch { renderLists(); }
+  }
+
+  // boot: auto-enter if a live token exists
+  (async () => {
+    if (!sessionStorage.getItem(TOKEN_KEY)) return;
+    try {
+      const r = await fetch('/api/admin', { headers: authHeaders() });
+      if (r.status === 401) return loggedOut();
+      await enter();
+    } catch { loggedOut(); }
+  })();
+
   // ---------- glassmorphism bars on scroll ----------
   function glassScroll() {
     const apply = el => el.classList.toggle('is-scrolled', window.scrollY > 24);
     $$('header.fixed').forEach(apply);
     $$('[data-glass-scroll]').forEach(apply);
   }
-  const glassRAF = () => requestAnimationFrame(glassScroll);
-  addEventListener('scroll', glassRAF, { passive: true });
-
-  // boot: auto-enter if a live token exists
-  (async () => {
-    if (sessionStorage.getItem(TOKEN_KEY)) {
-      try {
-        const r = await fetch('/api/stats', { headers: authHeaders() });
-        if (r.ok) { loggedIn(); return; }
-      } catch {}
-      loggedOut();
-    }
-  })();
+  addEventListener('scroll', () => requestAnimationFrame(glassScroll), { passive: true });
 
   // ---------- tabs ----------
   $$('.tab-btn').forEach(btn => btn.addEventListener('click', () => {
@@ -106,103 +215,127 @@
   }));
   $$('.tab-btn')[0].classList.add('bg-white/10', 'text-white');
 
+  function renderAll(openEditors) {
+    renderHealth();
+    fillSelects();
+    renderDashboard();
+    renderPrices();
+    renderServices();
+    renderPortfolio();
+    renderPages();
+    fillConfig();
+    renderOrders();
+    for (const el of $$('.gc-editor')) el.classList.toggle('hidden', !openEditors || !openEditors.has(el.dataset.open));
+  }
+  // the panel is usable but empty when the bootstrap failed
+  function renderLists() {
+    renderPrices(); renderServices(); renderPortfolio(); renderOrders();
+  }
+
+  // ---------- dropdowns driven by shared/catalog.js ----------
+  const options = (pairs, selected, label) => pairs.map(([value, text]) => `<option value="${esc(value)}" ${value === selected ? 'selected' : ''}>${esc(label ? label(text) : text)}</option>`).join('');
+  function fillSelects() {
+    $('#np-category').innerHTML = options(Object.entries(PRODUCT_CATEGORIES), 'graphic');
+    $('#pf-p-category').innerHTML = options(Object.entries(PROJECT_CATEGORIES).map(([k, v]) => [k, v.label]), 'graphic');
+    $('#svc-f-icon').innerHTML = options(Object.entries(SERVICE_ICONS), 'compass');
+    // the category filter of the store prices tab
+    const bar = $('.pfilter') && $('.pfilter').parentElement;
+    if (bar && !bar.dataset.filled) {
+      bar.dataset.filled = '1';
+      bar.innerHTML = `<button class="pfilter rounded-full border border-white/10 bg-white/[0.03] px-4 py-2 text-xs font-semibold text-white/55 transition-colors duration-300 hover:text-white" data-cat="all">All</button>`
+        + Object.entries(PRODUCT_CATEGORIES).map(([key, label]) => `<button class="pfilter rounded-full border border-white/10 bg-white/[0.03] px-4 py-2 text-xs font-semibold text-white/55 transition-colors duration-300 hover:text-white" data-cat="${key}">${esc(label)}</button>`).join('');
+      bar.addEventListener('click', e => {
+        const b = e.target.closest('.pfilter');
+        if (!b) return;
+        priceFilter = b.dataset.cat;
+        paintFilter();
+        renderPrices();
+      });
+    }
+    paintFilter();
+  }
+  function paintFilter() {
+    $$('.pfilter').forEach(b => {
+      const on = b.dataset.cat === priceFilter;
+      b.classList.toggle('border-peri/40', on);
+      b.classList.toggle('text-white', on);
+    });
+  }
+
   // ---------- dashboard (detailed statistics) ----------
   const pct = (a, b) => (b > 0 ? Math.round(100 * a / b) + '%' : '–');
   const daysAgo = n => new Date(Date.now() - n * 24 * 3600 * 1000).toISOString().slice(0, 10);
   const dayLabel = d => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-
-  async function loadStats() {
-    try {
-      const r = await fetch('/api/stats', { headers: authHeaders() });
-      if (r.status === 401) return loggedOut();
-      const s = await r.json();
-      $('#st-views').textContent = s.totalViews.toLocaleString();
-      $('#st-views-today').textContent = `${s.viewsToday} today`;
-      $('#st-visitors').textContent = s.uniqueVisitors.toLocaleString();
-      $('#st-conv').textContent = s.uniqueVisitors ? `≈ ${pct(s.ordersCount, s.uniqueVisitors)} of visitors ordered` : '–';
-      $('#st-orders').textContent = s.ordersCount;
-      $('#st-new').textContent = s.newOrders ? `(${s.newOrders} new)` : '';
-      $('#st-orders-rate').textContent = s.ordersCount ? `${s.newOrders} new · ${s.wonOrders} won` : '–';
-      $('#st-revenue').textContent = fmt(s.revenue);
-      $('#st-avg-order').textContent = s.ordersCount ? `avg ${fmt(s.revenue / s.ordersCount)} / order` : '–';
-      $('#st-today').textContent = s.viewsToday.toLocaleString();
-      $('#st-won').textContent = s.wonOrders;
-      $('#st-catalog').textContent = `${s.productsActive}/${s.productsTotal} products listed · ${s.servicesActive}/${s.servicesTotal} services`;
-      $('#st-last-order').textContent = s.lastOrder
-        ? `${s.lastOrder.customer_name} · ${fmt(s.lastOrder.total)} · ${new Date(s.lastOrder.created_at).toLocaleDateString()}`
-        : 'No orders yet';
-      $('#st-livedate').textContent = 'Updated ' + new Date().toLocaleTimeString();
-
-      // views & visitors per day (bars) — show both series
-      const daily = (s.daily || []).slice(0, 14).reverse();
-      const maxV = Math.max(1, ...daily.map(d => d.views));
-      $('#st-daily').innerHTML = daily.map(d => `
+  const BAR = (day, width, text, gradient) => `
         <div class="flex items-center gap-3">
-          <span class="w-24 shrink-0 text-white/45">${dayLabel(d.day)}</span>
+          <span class="w-24 shrink-0 text-white/45">${dayLabel(day)}</span>
           <span class="h-2 flex-1 overflow-hidden rounded-full bg-white/8">
-            <span class="block h-full rounded-full bg-gradient-to-r from-royal to-peri" style="width:${Math.min(100, Math.round(100 * d.views / maxV))}%"></span>
+            <span class="block h-full rounded-full bg-gradient-to-r ${gradient}" style="width:${width}%"></span>
           </span>
-          <span class="w-28 text-right tabular-nums text-white/60">${d.views} views · ${d.visitors} visitors</span>
-        </div>`).join('') || 'No traffic yet.';
-
-      // orders per day — reuse the orders list already shipped by /api/stats
-      const byDay = new Map();
-      for (const o of (s.orders || [])) {
-        const k = new Date(o.created_at).toISOString().slice(0, 10);
-        const e = byDay.get(k) || { orders: 0, revenue: 0 };
-        if (o.status !== 'archived') { e.orders++; e.revenue += Number(o.total) || 0; }
-        byDay.set(k, e);
-      }
-      const orderRows = [];
-      for (let n = 13; n >= 0; n--) {
-        const k = daysAgo(n);
-        const e = byDay.get(k) || { orders: 0, revenue: 0 };
-        orderRows.push({ day: k, ...e });
-      }
-      const maxO = Math.max(1, ...orderRows.map(r => r.orders));
-      $('#st-orders-daily').innerHTML = orderRows.map(d => `
-        <div class="flex items-center gap-3">
-          <span class="w-24 shrink-0 text-white/45">${dayLabel(d.day)}</span>
-          <span class="h-2 flex-1 overflow-hidden rounded-full bg-white/8">
-            <span class="block h-full rounded-full bg-gradient-to-r from-bio to-peri" style="width:${Math.min(100, Math.round(100 * d.orders / maxO))}%"></span>
-          </span>
-          <span class="w-28 text-right tabular-nums text-white/60">${d.orders} orders · ${fmt(d.revenue)}</span>
-        </div>`).join('');
-
-      $('#st-pages').innerHTML = (s.topPages || []).slice(0, 8).map(p => `
+          <span class="w-28 text-right tabular-nums text-white/60">${text}</span>
+        </div>`;
+  const ROW = (left, right) => `
         <div class="flex items-center justify-between gap-3">
-          <span class="text-white/80">${esc(p.page)}</span>
-          <span class="tabular-nums text-white/45">${p.views} views · ${p.visitors} visitors</span>
-        </div>`).join('') || 'No traffic yet.';
+          <span class="truncate text-white/80">${left}</span>
+          <span class="tabular-nums text-white/45">${right}</span>
+        </div>`;
 
-      $('#st-top-products').innerHTML = (s.topProducts || []).slice(0, 8).map(t => `
-        <div class="flex items-center justify-between gap-3">
-          <span class="text-white/80">${esc(t.product)}</span>
-          <span class="tabular-nums text-white/45">${t.times_ordered}× · ${fmt(t.revenue)}</span>
-        </div>`).join('') || 'No orders yet.';
+  function renderDashboard() {
+    const s = DATA.stats;
+    if (!s) { $('#st-views').textContent = 'unavailable'; return; }
+    $('#st-views').textContent = s.totalViews.toLocaleString();
+    $('#st-views-today').textContent = `${s.viewsToday.toLocaleString()} today`;
+    $('#st-visitors').textContent = s.uniqueVisitors.toLocaleString();
+    $('#st-conv').textContent = s.uniqueVisitors ? `≈ ${pct(s.ordersCount, s.uniqueVisitors)} of visitors ordered` : '–';
+    $('#st-orders').textContent = s.ordersCount;
+    $('#st-new').textContent = s.newOrders ? `(${s.newOrders} new)` : '';
+    $('#st-orders-rate').textContent = s.ordersCount ? `${s.newOrders} new · ${s.wonOrders} won` : '–';
+    $('#st-revenue').textContent = fmt(s.revenue);
+    $('#st-avg-order').textContent = s.ordersCount ? `avg ${fmt(s.revenue / s.ordersCount)} / order` : '–';
+    $('#st-today').textContent = s.viewsToday.toLocaleString();
+    $('#st-won').textContent = s.wonOrders;
+    $('#st-catalog').textContent = `${s.productsActive}/${s.productsTotal} products listed · ${s.servicesActive}/${s.servicesTotal} services`;
+    $('#st-last-order').textContent = s.lastOrder
+      ? `${s.lastOrder.customer_name} · ${fmt(s.lastOrder.total)} · ${new Date(s.lastOrder.created_at).toLocaleDateString()}`
+      : 'No orders yet';
+    $('#st-livedate').textContent = 'Updated ' + new Date().toLocaleTimeString();
 
-      $('#st-referrers').innerHTML = (s.topReferrers || []).slice(0, 8).map(t => `
-        <div class="flex items-center justify-between gap-3">
-          <span class="truncate text-white/80">${esc(t.referrer || 'direct')}</span>
-          <span class="tabular-nums text-white/45">${t.visitors} visitors</span>
-        </div>`).join('') || 'No referrer data yet.';
+    // views & visitors per day (bars) — show both series
+    const daily = (s.daily || []).slice(0, 14).reverse();
+    const maxV = Math.max(1, ...daily.map(d => d.views));
+    $('#st-daily').innerHTML = daily.map(d => BAR(d.day, Math.min(100, Math.round(100 * d.views / maxV)), `${d.views} views · ${d.visitors} visitors`, 'from-royal to-peri')).join('') || 'No traffic yet.';
 
-      const statuses = ['new', 'contacted', 'won', 'archived'];
-      $('#st-statuses').innerHTML = statuses.map(st => `
+    // orders per day — counted from the orders list shipped with the stats
+    const byDay = new Map();
+    for (const o of s.orders || []) {
+      const k = new Date(o.created_at).toISOString().slice(0, 10);
+      const e = byDay.get(k) || { orders: 0, revenue: 0 };
+      if (o.status !== 'archived') { e.orders++; e.revenue += Number(o.total) || 0; }
+      byDay.set(k, e);
+    }
+    const orderRows = [];
+    for (let n = 13; n >= 0; n--) {
+      const k = daysAgo(n);
+      orderRows.push({ day: k, ...(byDay.get(k) || { orders: 0, revenue: 0 }) });
+    }
+    const maxO = Math.max(1, ...orderRows.map(r => r.orders));
+    $('#st-orders-daily').innerHTML = orderRows.map(d => BAR(d.day, Math.min(100, Math.round(100 * d.orders / maxO)), `${d.orders} orders · ${fmt(d.revenue)}`, 'from-bio to-peri')).join('');
+
+    $('#st-pages').innerHTML = (s.topPages || []).slice(0, 8).map(p => ROW(esc(p.page), `${p.views} views · ${p.visitors} visitors`)).join('') || 'No traffic yet.';
+    $('#st-top-products').innerHTML = (s.topProducts || []).slice(0, 8).map(t => ROW(esc(t.product), `${t.times_ordered}× · ${fmt(t.revenue)}`)).join('') || 'No orders yet.';
+    $('#st-referrers').innerHTML = (s.topReferrers || []).slice(0, 8).map(t => ROW(esc(t.referrer || 'direct'), `${t.visitors} visitors`)).join('') || 'No referrer data yet.';
+
+    $('#st-statuses').innerHTML = ORDER_STATUSES.map(st => `
         <div class="rounded-xl border border-white/10 bg-white/[0.03] p-4">
           <p class="text-[11px] font-semibold uppercase tracking-[0.15em] text-white/45">${st}</p>
           <p class="font-display mt-1 text-xl font-bold text-white tabular-nums">${(s.statusCounts || {})[st] || 0}</p>
         </div>`).join('');
-    } catch (e) { $('#st-views').textContent = 'unavailable'; }
   }
 
   // ---------- store prices ----------
-  let PRODUCTS = [];
-
   function priceRows(p) {
     const pr = p.pricing || {};
-    const rows = [];
-    rows.push({ key: 'standard', label: 'Standard price', value: pr.standard });
+    const rows = [{ key: 'standard', label: 'Standard price', value: pr.standard }];
     if (pr.packageRate != null) rows.push({ key: 'packageRate', label: 'Package (bundled) rate', value: pr.packageRate });
     if (pr.kind === 'unit') {
       if (pr.bulkRate != null) rows.push({ key: 'bulkRate', label: `Bulk rate (from ${pr.bulkMin || 5})`, value: pr.bulkRate });
@@ -218,15 +351,14 @@
     return rows;
   }
 
-  function productCard(p) {
-    return `<div class="glass rounded-2xl p-5" data-pid="${esc(p.id)}">
+  const productCard = p => `<div class="glass rounded-2xl p-5" data-pid="${esc(p.id)}">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p class="text-[10px] font-semibold uppercase tracking-[0.18em] text-white/40">${esc(p.category)}</p>
+          <p class="text-[10px] font-semibold uppercase tracking-[0.18em] text-white/40">${esc(PRODUCT_CATEGORIES[p.category] || p.category)}</p>
           <p class="font-display text-base font-semibold text-white sm:text-lg">${esc(p.name)}</p>
         </div>
         <div class="flex items-center gap-3">
-          <label class="flex cursor-pointer items-center gap-2 text-xs text-white/60"><input type="checkbox" class="p-active h-4 w-4 accent-[#70a0e3]" ${p.active ? 'checked' : ''}> Listed</label>
+          <label class="flex cursor-pointer items-center gap-2 text-xs text-white/60"><input type="checkbox" class="p-active h-4 w-4 accent-[#70a0e3]" ${p.active !== false ? 'checked' : ''}> Listed</label>
           <button data-pdel="${esc(p.id)}" class="rounded-xl border border-white/10 px-3 py-1.5 text-xs font-semibold text-red-300/80 hover:border-red-400/40 hover:text-red-300">Delete</button>
         </div>
       </div>
@@ -238,50 +370,29 @@
         </div>`).join('')}
       </div>
     </div>`;
-  }
 
-  async function loadPrices(filter = 'all') {
-    try {
-      // the admin token makes the API return unlisted products too
-      const r = await fetch('/api/products', { headers: authHeaders() });
-      if (r.status === 401) return loggedOut();
-      const products = await r.json();
-      if (!Array.isArray(products)) throw new Error('bad response');
-      PRODUCTS = products;
-      renderPrices(filter);
-    } catch (e) {
-      $('#price-list').textContent = 'Could not load products: ' + e.message;
+  function renderPrices() {
+    const list = $('#price-list');
+    const shown = priceFilter === 'all' ? DATA.products : DATA.products.filter(p => p.category === priceFilter);
+    list.innerHTML = shown.length ? shown.map(productCard).join('') : '<p class="text-sm text-white/45">No products in this category.</p>';
+    // delegated: the list is re-rendered after every save
+    if (!list.dataset.bound) {
+      list.dataset.bound = '1';
+      list.addEventListener('click', e => { const b = e.target.closest('[data-pdel]'); if (b) deleteProduct(b.dataset.pdel); });
+      list.addEventListener('change', e => {
+        const box = e.target.closest('[data-pid]');
+        if (e.target.classList.contains('p-active') && box) {
+          commit('/api/products?id=' + encodeURIComponent(box.dataset.pid), { method: 'PUT', body: { active: e.target.checked } }, () => say('price-msg', e.target.checked ? 'Product listed in the store.' : 'Product removed from the store.'));
+        }
+      });
     }
   }
 
-  function renderPrices(filter = 'all') {
-    const list = $('#price-list');
-    const shown = filter === 'all' ? PRODUCTS : PRODUCTS.filter(p => p.category === filter);
-    list.innerHTML = shown.map(productCard).join('') || '<p class="text-sm text-white/45">No products in this category.</p>';
-    $$('[data-pdel]').forEach(btn => btn.addEventListener('click', () => deleteProduct(btn.dataset.pdel)));
-  }
-
-  // delete a product (with confirm)
   async function deleteProduct(id) {
-    const p = PRODUCTS.find(x => x.id === id);
+    const p = DATA.products.find(x => x.id === id);
     if (!confirm(`Delete "${p ? p.name : id}" from the store? This cannot be undone.`)) return;
-    try {
-      const r = await fetch('/api/products', {
-        method: 'POST', headers: authHeaders(),
-        body: JSON.stringify({ kind: 'delete', id }),
-      });
-      const j = await readJson(r);
-      if (r.ok) { priceMsg(`Deleted "${p ? p.name : id}". The store updates within about a minute.`); loadPrices(); }
-      else if (r.status === 401) loggedOut();
-      else priceMsg(j.error || 'Delete failed');
-    } catch (e) { priceMsg('Delete failed: ' + e.message); }
-  }
-  const priceMsgEl = () => $('#price-msg');
-  function priceMsg(text) {
-    const m = priceMsgEl();
-    m.textContent = text;
-    m.classList.remove('hidden');
-    setTimeout(() => m.classList.add('hidden'), 5000);
+    if (!writable()) return;
+    await commit('/api/products?id=' + encodeURIComponent(id), { method: 'DELETE' }, () => say('price-msg', `Deleted "${p ? p.name : id}". The store updates within about a minute.`));
   }
 
   // add-product form
@@ -290,7 +401,8 @@
   $('#np-create').addEventListener('click', async () => {
     const name = $('#np-name').value.trim();
     const standard = Number($('#np-standard').value);
-    if (!name || !Number.isFinite(standard) || standard <= 0) return priceMsg('Name and a standard price are required.');
+    if (!name || !Number.isFinite(standard) || standard <= 0) return say('price-msg', 'Name and a standard price are required.', true);
+    if (!writable()) return;
     const kind = $('#np-kind').value;
     const pricing = { kind, standard };
     if ($('#np-package').value) pricing.packageRate = Number($('#np-package').value);
@@ -299,391 +411,270 @@
       pricing.max = Number($('#np-max').value) || 10;
       pricing.defaultQty = 1;
     }
-    const body = {
-      id: $('#np-id').value.trim() || name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, ''),
+    const ok = await commit('/api/products', { method: 'POST', body: {
+      id: $('#np-id').value.trim() || undefined,
       category: $('#np-category').value,
       name,
       tagline: $('#np-tagline').value.trim(),
       pricing,
-    };
-    try {
-      const r = await fetch('/api/products', { method: 'POST', headers: authHeaders(), body: JSON.stringify(body) });
-      const j = await readJson(r);
-      if (r.ok) {
-        priceMsg(`Added "${name}" — it appears in the store within about a minute.`);
-        ['np-id', 'np-name', 'np-tagline', 'np-standard', 'np-package', 'np-unit'].forEach(id => $('#' + id).value = '');
-        $('#price-add-form').classList.add('hidden');
-        loadPrices();
-      } else if (r.status === 401) loggedOut();
-      else priceMsg(j.error || 'Create failed');
-    } catch (e) { priceMsg('Create failed: ' + e.message); }
+    } }, () => {
+      say('price-msg', `Added "${name}" — it appears in the store within about a minute.`);
+      for (const id of ['np-id', 'np-name', 'np-tagline', 'np-standard', 'np-package', 'np-unit']) $('#' + id).value = '';
+      $('#price-add-form').classList.add('hidden');
+    });
+    if (!ok) return;
+    // a product outside the current filter would be invisible: show it
+    priceFilter = 'all';
+    paintFilter();
+    renderPrices();
   });
 
-  // bound once: renderPrices() re-runs after every save
-  $$('.pfilter').forEach(b => b.addEventListener('click', () => {
-    $$('.pfilter').forEach(x => x.classList.remove('border-peri/40', 'text-white'));
-    b.classList.add('border-peri/40', 'text-white');
-    renderPrices(b.dataset.cat);
-  }));
-
+  // only changed values are sent, with the stored pricing as the base
   function collectEdits() {
     return $$('[data-pid]').map(el => {
-      const p = PRODUCTS.find(x => x.id === el.dataset.pid);
+      const p = DATA.products.find(x => x.id === el.dataset.pid);
       if (!p) return null;
       const pricing = JSON.parse(JSON.stringify(p.pricing || {}));
       let touched = false;
       $$('input[data-key]', el).forEach(inp => {
         if (inp.value === '') return;
         const v = Number(inp.value);
-        const [a, b, key] = inp.dataset.key.split('-');
-        if (key) { // tier-N-key
-          const t = pricing.tiers && pricing.tiers[Number(b)];
-          if (t && t[key] != null && v !== t[key]) { t[key] = v; touched = true; }
+        if (!Number.isFinite(v)) return;
+        const parts = inp.dataset.key.split('-');
+        if (parts.length === 3) { // tier-<n>-<field>
+          const t = pricing.tiers && pricing.tiers[Number(parts[1])];
+          if (t && t[parts[2]] != null && v !== t[parts[2]]) { t[parts[2]] = v; touched = true; }
         } else if (pricing[inp.dataset.key] != null && v !== pricing[inp.dataset.key]) {
           pricing[inp.dataset.key] = v; touched = true;
         }
       });
       const active = $('.p-active', el).checked;
-      const activeChanged = active !== p.active;
-      if (touched || activeChanged) return { id: p.id, pricing, active };
-      return null;
+      const activeChanged = active !== (p.active !== false);
+      return touched || activeChanged ? { id: p.id, ...(touched ? { pricing } : {}), ...(activeChanged ? { active } : {}) } : null;
     }).filter(Boolean);
   }
 
   $('#price-save').addEventListener('click', async () => {
     const edits = collectEdits();
-    const msg = $('#price-msg');
-    if (!edits.length) { msg.textContent = 'No changes to save.'; msg.classList.remove('hidden'); return; }
-    try {
-      const r = await fetch('/api/products', {
-        method: 'PUT', headers: authHeaders(),
-        body: JSON.stringify({ products: edits }),
-      });
-      const j = await readJson(r);
-      if (r.ok) { msg.textContent = `Saved ${j.updated} product(s). The store page shows the new prices within about a minute.`; loadPrices(); }
-      else if (r.status === 401) loggedOut();
-      else msg.textContent = j.error || 'Save failed';
-    } catch (e) { msg.textContent = 'Save failed: ' + e.message; }
-    msg.classList.remove('hidden');
+    if (!edits.length) return say('price-msg', 'No changes to save.');
+    if (!writable()) return;
+    const done = edits.length;
+    await commit('/api/products', { method: 'PUT', body: { updates: edits } }, () => say('price-msg', `Saved ${done} product(s). The store page shows the new prices within about a minute.`));
   });
 
-  $('#price-reload').addEventListener('click', () => loadPrices());
+  $('#price-reload').addEventListener('click', () => refresh().catch(() => {}));
 
   // ---------- site config ----------
-  let CURRENT_CFG = {};
-  async function loadConfig() {
-    try {
-      const r = await fetch('/api/config');
-      const c = await r.json();
-      CURRENT_CFG = c;
-      $('#cfg-email').value = c.contactEmail || '';
-      $('#cfg-phone').value = c.contactPhone || '';
-      $('#cfg-wa').value = c.whatsapp || '';
-      $('#cfg-minqty').value = c.packageMinQty || 2;
-      $('#cfg-symbol').value = c.currencySymbol || 'Rs.';
-      $('#cfg-usd').value = c.usdRate || 305;
-      $('#cfg-open').checked = c.storeOpen !== false;
-      renderPages(c);
-    } catch (e) {}
+  // do not overwrite the form while the admin is still typing in it
+  let configFormDirty = false;
+  $('#tab-config').addEventListener('input', () => { configFormDirty = true; });
+
+  function fillConfig() {
+    if (configFormDirty) return;
+    const c = config();
+    $('#cfg-email').value = c.contactEmail || '';
+    $('#cfg-phone').value = c.contactPhone || '';
+    $('#cfg-wa').value = c.whatsapp || '';
+    $('#cfg-minqty').value = c.packageMinQty || 2;
+    $('#cfg-symbol').value = c.currencySymbol || 'Rs.';
+    $('#cfg-usd').value = c.usdRate || 305;
+    $('#cfg-open').checked = c.storeOpen !== false;
   }
 
   $('#cfg-save').addEventListener('click', async () => {
+    if (!writable()) return;
+    // only the edited settings are sent; the server keeps the rest
     const value = {
-      ...CURRENT_CFG,
       contactEmail: $('#cfg-email').value.trim(),
       contactPhone: $('#cfg-phone').value.trim(),
       whatsapp: $('#cfg-wa').value.trim(),
       packageMinQty: Math.max(2, Number($('#cfg-minqty').value) || 2),
       currencySymbol: $('#cfg-symbol').value.trim() || 'Rs.',
-      currency: 'LKR',
       usdRate: Math.max(1, Number($('#cfg-usd').value) || 305),
       storeOpen: $('#cfg-open').checked,
     };
-    const msg = $('#cfg-msg');
-    try {
-      const r = await fetch('/api/config', {
-        method: 'PUT', headers: authHeaders(),
-        body: JSON.stringify({ value }),
-      });
-      const j = await r.json();
-      if (r.ok) { msg.textContent = 'Config saved — the live site picks it up within about a minute.'; CURRENT_CFG = value; }
-      else if (r.status === 401) { loggedOut(); return; }
-      else msg.textContent = j.error || 'Save failed';
-    } catch (e) { msg.textContent = 'Save failed: ' + e.message; }
-    msg.classList.remove('hidden');
+    configFormDirty = false;
+    await commit('/api/config', { method: 'PUT', body: { value } }, () => say('cfg-msg', 'Config saved — the live site picks it up within about a minute.'));
   });
 
   // ---------- portfolio ----------
-  let PORTFOLIO = { projects: [], logos: [], testimonials: [] };
-
-  async function loadPortfolio() {
-    try {
-      // with the admin token the API also returns unlisted items
-      const r = await fetch('/api/portfolio', { headers: authHeaders() });
-      if (r.status === 401) return loggedOut();
-      if (!r.ok) throw new Error('bad status');
-      PORTFOLIO = await r.json();
-      renderPortfolio();
-    } catch (e) {
-      $('#pf-projects').textContent = 'Could not load portfolio: ' + e.message;
-    }
-  }
+  const field = (cls, label, value, attrs = '') => `
+          <div><label class="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-white/40">${label}</label><input class="${cls} h-10 w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 text-sm text-white focus:border-peri/50 focus:outline-none" value="${esc(value || '')}" ${attrs}></div>`;
+  const saveButton = kind => `<button data-save="${kind}" class="justify-self-start rounded-full bg-gradient-to-r from-royal to-twilight px-5 py-2 text-xs font-semibold text-white">Save changes</button>`;
+  const tools = (kind, id, listed, extra = '') => `
+          <div class="flex items-center gap-3">
+            <label class="flex cursor-pointer items-center gap-2 text-xs text-white/60"><input type="checkbox" data-toggle="${kind}:${esc(id)}" class="h-4 w-4 accent-[#70a0e3]" ${listed ? 'checked' : ''}> Listed</label>
+            ${extra}<button data-edit="${kind}:${esc(id)}" class="rounded-xl border border-white/10 px-3 py-1.5 text-xs font-semibold text-white/70 hover:border-peri/40 hover:text-white">Edit</button>
+            <button data-del="${kind}:${esc(id)}" class="rounded-xl border border-white/10 px-3 py-1.5 text-xs font-semibold text-red-300/80 hover:border-red-400/40 hover:text-red-300">Delete</button>
+          </div>`;
 
   function renderPortfolio() {
     // ----- projects (with expandable editor incl. description + tags) -----
-    $('#pf-projects').innerHTML = PORTFOLIO.projects.map(p => `
+    $('#pf-projects').innerHTML = DATA.projects.map(p => `
       <div class="glass rounded-2xl p-5" data-pid="${esc(p.id)}">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <p class="text-[10px] font-semibold uppercase tracking-[0.18em] text-white/40">${esc(p.client || '')} · ${esc(p.category)}</p>
+            <p class="text-[10px] font-semibold uppercase tracking-[0.18em] text-white/40">${esc(p.client || '')} · ${esc((PROJECT_CATEGORIES[p.category] || {}).label || p.category)}</p>
             <p class="font-display text-base font-semibold text-white sm:text-lg">${esc(p.title)}</p>
             <p class="mt-1 text-xs text-white/45">${esc(p.summary)}</p>
             ${p.description ? `<p class="mt-1 max-w-2xl text-xs text-white/35">${esc(p.description.slice(0, 140))}${p.description.length > 140 ? '…' : ''}</p>` : ''}
           </div>
-          <div class="flex items-center gap-3">
-            <label class="flex cursor-pointer items-center gap-2 text-xs text-white/60"><input type="checkbox" class="pf-p-active h-4 w-4 accent-[#70a0e3]" ${p.active !== false ? 'checked' : ''}> Listed</label>
-            <button data-edit="project:${esc(p.id)}" class="rounded-xl border border-white/10 px-3 py-1.5 text-xs font-semibold text-white/70 hover:border-peri/40 hover:text-white">Edit</button>
-            <button data-del="project:${esc(p.id)}" class="rounded-xl border border-white/10 px-3 py-1.5 text-xs font-semibold text-red-300/80 hover:border-red-400/40 hover:text-red-300">Delete</button>
-          </div>
+          ${tools('project', p.id, p.active !== false)}
         </div>
-        <div class="pf-edit hidden mt-4 grid gap-3 rounded-xl border border-white/8 bg-white/[0.02] p-4 sm:grid-cols-2">
-          <div class="sm:col-span-2"><label class="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-white/40">Title</label><input class="pe-title h-10 w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 text-sm text-white focus:border-peri/50 focus:outline-none" value="${esc(p.title)}"></div>
-          <div><label class="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-white/40">Client</label><input class="pe-client h-10 w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 text-sm text-white focus:border-peri/50 focus:outline-none" value="${esc(p.client || '')}"></div>
-          <div><label class="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-white/40">Category</label><select class="pe-category h-10 w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 text-sm text-white focus:border-peri/50 focus:outline-none">${['graphic', 'logo', 'web', 'social', 'content', 'branding', 'video', 'marketing', 'other'].map(c => `<option value="${c}" ${c === p.category ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
-          <div class="sm:col-span-2"><label class="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-white/40">Summary</label><input class="pe-summary h-10 w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 text-sm text-white focus:border-peri/50 focus:outline-none" value="${esc(p.summary || '')}"></div>
+        <div class="gc-editor hidden mt-4 grid gap-3 rounded-xl border border-white/8 bg-white/[0.02] p-4 sm:grid-cols-2" data-open="project:${esc(p.id)}">
+          <div class="sm:col-span-2">${field('pe-title', 'Title', p.title)}</div>
+          ${field('pe-client', 'Client', p.client)}
+          <div><label class="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-white/40">Category</label><select class="pe-category h-10 w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 text-sm text-white focus:border-peri/50 focus:outline-none">${options(Object.entries(PROJECT_CATEGORIES).map(([k, v]) => [k, v.label]), p.category)}</select></div>
+          <div class="sm:col-span-2">${field('pe-summary', 'Summary', p.summary)}</div>
           <div class="sm:col-span-2"><label class="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-white/40">Description (case study)</label><textarea rows="3" class="pe-description w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-white focus:border-peri/50 focus:outline-none">${esc(p.description || '')}</textarea></div>
-          <div><label class="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-white/40">Tags (comma-separated)</label><input class="pe-tags h-10 w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 text-sm text-white focus:border-peri/50 focus:outline-none" value="${esc((p.tags || []).join(', '))}"></div>
-          <div><label class="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-white/40">Image URL</label><input class="pe-image h-10 w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 text-sm text-white focus:border-peri/50 focus:outline-none" value="${esc(p.image_url || '')}"></div>
-          <div class="sm:col-span-2"><label class="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-white/40">External link</label><input class="pe-link h-10 w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 text-sm text-white focus:border-peri/50 focus:outline-none" value="${esc(p.link || '')}"></div>
-          <div class="sm:col-span-2"><button data-save="project:${esc(p.id)}" class="rounded-full bg-gradient-to-r from-royal to-twilight px-5 py-2 text-xs font-semibold text-white">Save changes</button></div>
+          ${field('pe-tags', 'Tags (comma-separated)', (p.tags || []).join(', '))}
+          ${field('pe-image', 'Image URL', p.image_url)}
+          <div class="sm:col-span-2">${field('pe-link', 'External link', p.link)}</div>
+          <div class="sm:col-span-2">${saveButton('project:' + esc(p.id))}</div>
         </div>
       </div>`).join('') || '<p class="text-sm text-white/45">No projects yet — add the first one.</p>';
     // ----- logos (inline editable: name, image URL, link) -----
-    $('#pf-logos').innerHTML = PORTFOLIO.logos.map(l => `
+    $('#pf-logos').innerHTML = DATA.logos.map(l => `
       <div class="glass rounded-2xl p-4" data-lid="${l.id}">
         <div class="flex items-center justify-between gap-3">
           <div class="flex min-w-0 items-center gap-3">
-            ${l.image_url ? `<img src="${esc(l.image_url)}" alt="${esc(l.name)}" class="h-9 w-auto max-w-[90px] object-contain opacity-70">` : `<span class="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-white/[0.05] font-display text-xs font-bold text-white/70">${esc((l.name || '?').slice(0, 1))}</span>`}
+            ${l.image_url ? `<img src="${esc(l.image_url)}" alt="" class="h-9 w-auto max-w-[90px] object-contain opacity-70" loading="lazy">` : `<span class="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-white/[0.05] font-display text-xs font-bold text-white/70">${esc((l.name || '?').slice(0, 1))}</span>`}
             <div class="min-w-0">
               <p class="font-display text-sm font-semibold text-white">${esc(l.name)}</p>
               ${l.link ? `<a href="${esc(l.link)}" target="_blank" rel="noopener" class="block truncate text-[10px] text-white/35 hover:text-white/60">${esc(l.link)}</a>` : ''}
             </div>
           </div>
-          <div class="flex shrink-0 items-center gap-3">
-            <label class="flex cursor-pointer items-center gap-2 text-xs text-white/60"><input type="checkbox" class="pf-l-active h-4 w-4 accent-[#70a0e3]" ${l.active !== false ? 'checked' : ''}> Listed</label>
-            <button data-edit="logo:${l.id}" class="rounded-xl border border-white/10 px-3 py-1.5 text-xs font-semibold text-white/70 hover:border-peri/40 hover:text-white">Edit</button>
-            <button data-del="logo:${l.id}" class="rounded-xl border border-white/10 px-3 py-1.5 text-xs font-semibold text-red-300/80 hover:border-red-400/40 hover:text-red-300">Delete</button>
-          </div>
+          ${tools('logo', l.id, l.active !== false)}
         </div>
-        <div class="pf-edit hidden mt-3 grid gap-3 rounded-xl border border-white/8 bg-white/[0.02] p-4">
-          <div><label class="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-white/40">Client name</label><input class="le-name h-10 w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 text-sm text-white focus:border-peri/50 focus:outline-none" value="${esc(l.name)}"></div>
-          <div><label class="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-white/40">Logo image URL</label><input class="le-image h-10 w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 text-sm text-white focus:border-peri/50 focus:outline-none" placeholder="https://… or /images/logo.webp" value="${esc(l.image_url || '')}"></div>
-          <div><label class="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-white/40">Client website link</label><input class="le-link h-10 w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 text-sm text-white focus:border-peri/50 focus:outline-none" placeholder="https://client-site.com" value="${esc(l.link || '')}"></div>
-          <button data-save="logo:${l.id}" class="justify-self-start rounded-full bg-gradient-to-r from-royal to-twilight px-5 py-2 text-xs font-semibold text-white">Save changes</button>
+        <div class="gc-editor hidden mt-3 grid gap-3 rounded-xl border border-white/8 bg-white/[0.02] p-4" data-open="logo:${l.id}">
+          ${field('le-name', 'Client name', l.name)}
+          ${field('le-image', 'Logo image URL', l.image_url, 'placeholder="https://… or /images/logo.webp"')}
+          ${field('le-link', 'Client website link', l.link, 'placeholder="https://client-site.com"')}
+          ${saveButton('logo:' + l.id)}
         </div>
       </div>`).join('') || '<p class="text-sm text-white/45">No logos yet.</p>';
     // ----- testimonials (inline editable) -----
-    $('#pf-testimonials').innerHTML = PORTFOLIO.testimonials.map(t => `
+    $('#pf-testimonials').innerHTML = DATA.testimonials.map(t => `
       <div class="glass rounded-2xl p-5" data-tid="${t.id}">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
             <p class="text-sm text-mist/85">“${esc(t.quote)}”</p>
             <p class="mt-2 text-xs text-white/45">${esc(t.author)} · ${esc(t.role)} · ${'★'.repeat(Math.max(1, Math.min(5, t.rating || 5)))}</p>
           </div>
-          <div class="flex items-center gap-3">
-            <label class="flex cursor-pointer items-center gap-2 text-xs text-white/60"><input type="checkbox" class="pf-t-active h-4 w-4 accent-[#70a0e3]" ${t.active !== false ? 'checked' : ''}> Listed</label>
-            <button data-edit="testimonial:${t.id}" class="rounded-xl border border-white/10 px-3 py-1.5 text-xs font-semibold text-white/70 hover:border-peri/40 hover:text-white">Edit</button>
-            <button data-del="testimonial:${t.id}" class="rounded-xl border border-white/10 px-3 py-1.5 text-xs font-semibold text-red-300/80 hover:border-red-400/40 hover:text-red-300">Delete</button>
-          </div>
+          ${tools('testimonial', t.id, t.active !== false)}
         </div>
-        <div class="pf-edit hidden mt-4 grid gap-3 rounded-xl border border-white/8 bg-white/[0.02] p-4">
+        <div class="gc-editor hidden mt-4 grid gap-3 rounded-xl border border-white/8 bg-white/[0.02] p-4" data-open="testimonial:${t.id}">
           <div><label class="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-white/40">Quote</label><textarea rows="3" class="te-quote w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-white focus:border-peri/50 focus:outline-none">${esc(t.quote)}</textarea></div>
           <div class="grid gap-3 sm:grid-cols-3">
-            <div><label class="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-white/40">Author</label><input class="te-author h-10 w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 text-sm text-white focus:border-peri/50 focus:outline-none" value="${esc(t.author)}"></div>
-            <div><label class="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-white/40">Role</label><input class="te-role h-10 w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 text-sm text-white focus:border-peri/50 focus:outline-none" value="${esc(t.role || '')}"></div>
-            <div><label class="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-white/40">Rating</label><select class="te-rating h-10 w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 text-sm text-white focus:border-peri/50 focus:outline-none">${[5, 4, 3, 2, 1].map(r => `<option value="${r}" ${r === (t.rating || 5) ? 'selected' : ''}>${r} ★</option>`).join('')}</select></div>
+            ${field('te-author', 'Author', t.author)}
+            ${field('te-role', 'Role', t.role)}
+            <div><label class="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-white/40">Rating</label><select class="te-rating h-10 w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 text-sm text-white focus:border-peri/50 focus:outline-none">${options([5, 4, 3, 2, 1].map(r => [r, r + ' ★']), t.rating || 5)}</select></div>
           </div>
-          <button data-save="testimonial:${t.id}" class="justify-self-start rounded-full bg-gradient-to-r from-royal to-twilight px-5 py-2 text-xs font-semibold text-white">Save changes</button>
+          ${saveButton('testimonial:' + t.id)}
         </div>
       </div>`).join('') || '<p class="text-sm text-white/45">No testimonials yet.</p>';
-    bindPortfolioEvents();
   }
 
-  function pfMsg(text) {
-    const m = $('#pf-msg');
-    m.textContent = text;
-    m.classList.remove('hidden');
-    setTimeout(() => m.classList.add('hidden'), 4000);
-  }
+  // where each portfolio / service editor saves
+  const PATH = { project: '/api/projects', logo: '/api/logos', testimonial: '/api/testimonials', service: '/api/services' };
+  const split = value => String(value || '').split(',').map(s => s.trim()).filter(Boolean);
+  const val = (card, cls) => card.querySelector('.' + cls).value.trim();
 
-  async function pfCall(body, method = 'POST') {
-    const r = await fetch('/api/portfolio', { method, headers: authHeaders(), body: JSON.stringify(body) });
-    const j = await r.json().catch(() => ({}));
-    if (r.status === 401) { loggedOut(); return null; }
-    if (!r.ok) { pfMsg(j.error || 'Request failed'); return null; }
-    return j;
-  }
-
-  function bindPortfolioEvents() {
-    $$('[data-del]').forEach(btn => btn.addEventListener('click', async () => {
-      const [entity, id] = btn.dataset.del.split(':');
-      if (!confirm(`Delete this ${entity}?`)) return;
-      const ok = await pfCall({ kind: 'delete', entity, id: isNaN(Number(id)) ? id : Number(id) });
-      if (ok) { pfMsg('Deleted.'); loadPortfolio(); }
-    }));
-    // toggle inline editors
-    $$('[data-edit]').forEach(btn => btn.addEventListener('click', () => {
-      const box = btn.closest('.glass').querySelector('.pf-edit');
-      if (box) box.classList.toggle('hidden');
-    }));
-    // save inline edits (bulk PUT per entity)
-    $$('[data-save]').forEach(btn => btn.addEventListener('click', async () => {
-      const [entity, id] = btn.dataset.save.split(':');
-      const card = btn.closest('.glass');
-      if (entity === 'project') {
-        const ok = await pfCall({
-          updates: {
-            projects: [{
-              id,
-              title: card.querySelector('.pe-title').value.trim(),
-              client: card.querySelector('.pe-client').value.trim(),
-              category: card.querySelector('.pe-category').value,
-              summary: card.querySelector('.pe-summary').value.trim(),
-              description: card.querySelector('.pe-description').value.trim(),
-              tags: card.querySelector('.pe-tags').value.split(',').map(s => s.trim()).filter(Boolean),
-              image_url: card.querySelector('.pe-image').value.trim() || null,
-              link: card.querySelector('.pe-link').value.trim() || null,
-            }],
-          },
-        }, 'PUT');
-        if (ok) { pfMsg('Project saved.'); loadPortfolio(); }
-      } else if (entity === 'logo') {
-        const ok = await pfCall({
-          updates: {
-            logos: [{
-              id: Number(id),
-              name: card.querySelector('.le-name').value.trim(),
-              image_url: card.querySelector('.le-image').value.trim() || null,
-              link: card.querySelector('.le-link').value.trim() || null,
-            }],
-          },
-        }, 'PUT');
-        if (ok) { pfMsg('Logo saved.'); loadPortfolio(); }
-      } else if (entity === 'testimonial') {
-        const ok = await pfCall({
-          updates: {
-            testimonials: [{
-              id: Number(id),
-              quote: card.querySelector('.te-quote').value.trim(),
-              author: card.querySelector('.te-author').value.trim(),
-              role: card.querySelector('.te-role').value.trim(),
-              rating: Number(card.querySelector('.te-rating').value) || 5,
-            }],
-          },
-        }, 'PUT');
-        if (ok) { pfMsg('Testimonial saved.'); loadPortfolio(); }
-      }
-    }));
-    // save listing toggles (bulk PUT)
-    $$('.pf-p-active').forEach(ch => ch.addEventListener('change', () => {
-      const id = ch.closest('[data-pid]').dataset.pid;
-      const p = PORTFOLIO.projects.find(x => x.id === id);
-      if (p) pfCall({ updates: { projects: [{ id, active: ch.checked }] } }, 'PUT').then(() => pfMsg('Saved.'));
-    }));
-    $$('.pf-l-active').forEach(ch => ch.addEventListener('change', () => {
-      const id = Number(ch.closest('[data-lid]').dataset.lid);
-      pfCall({ updates: { logos: [{ id, active: ch.checked }] } }, 'PUT').then(() => pfMsg('Saved.'));
-    }));
-    $$('.pf-t-active').forEach(ch => ch.addEventListener('change', () => {
-      const id = Number(ch.closest('[data-tid]').dataset.tid);
-      pfCall({ updates: { testimonials: [{ id, active: ch.checked }] } }, 'PUT').then(() => pfMsg('Saved.'));
-    }));
-  }
+  // Portfolio tab: one delegated listener for the editors, toggles, deletes
+  // and saves of projects, logos and testimonials (the lists are re-rendered).
+  const pfTab = $('#tab-portfolio');
+  pfTab.addEventListener('click', async e => {
+    const edit = e.target.closest('[data-edit]');
+    if (edit) { pfTab.querySelector(`.gc-editor[data-open="${edit.dataset.edit}"]`)?.classList.toggle('hidden'); return; }
+    const del = e.target.closest('[data-del]');
+    if (del) {
+      const [kind, id] = del.dataset.del.split(':');
+      if (!confirm(`Delete this ${kind}? This cannot be undone.`) || !writable()) return;
+      await commit(`${PATH[kind]}?id=${encodeURIComponent(id)}`, { method: 'DELETE' }, () => say('pf-msg', `${kind[0].toUpperCase() + kind.slice(1)} deleted.`));
+      return;
+    }
+    const save = e.target.closest('[data-save]');
+    if (!save) return;
+    const [kind, id] = save.dataset.save.split(':');
+    const card = save.closest('.glass');
+    const name = s => card.querySelector('.pe-' + s).value.trim();
+    const body = kind === 'project' ? {
+      title: name('title'), client: name('client'), category: card.querySelector('.pe-category').value,
+      summary: name('summary'), description: name('description'), tags: split(name('tags')),
+      image_url: name('image') || null, link: name('link') || null,
+    } : kind === 'logo' ? { name: val(card, 'le-name'), image_url: val(card, 'le-image') || null, link: val(card, 'le-link') || null }
+      : { quote: val(card, 'te-quote'), author: val(card, 'te-author'), role: val(card, 'te-role'), rating: Number(card.querySelector('.te-rating').value) || 5 };
+    if (!writable()) return;
+    const label = kind[0].toUpperCase() + kind.slice(1);
+    await commit(`${PATH[kind]}?id=${encodeURIComponent(id)}`, { method: 'PUT', body }, () => say('pf-msg', `${label} saved.`));
+  });
+  pfTab.addEventListener('change', e => {
+    const box = e.target.closest('[data-toggle]');
+    if (!box) return;
+    const [kind, id] = box.dataset.toggle.split(':');
+    if (!writable()) { e.target.checked = !e.target.checked; return; }
+    commit(`${PATH[kind]}?id=${encodeURIComponent(id)}`, { method: 'PUT', body: { active: e.target.checked } }, () => say('pf-msg', e.target.checked ? 'Listed on the portfolio page.' : 'Removed from the portfolio page.'));
+  });
 
   // add-project form
   $('#pf-add-project').addEventListener('click', () => $('#pf-project-form').classList.toggle('hidden'));
   $('#pf-p-cancel').addEventListener('click', () => $('#pf-project-form').classList.add('hidden'));
   $('#pf-p-create').addEventListener('click', async () => {
-    const slug = ($('#pf-p-id').value || $('#pf-p-title').value).toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-    if (!slug || !$('#pf-p-title').value.trim()) return pfMsg('ID and title are required.');
-    const ok = await pfCall({
-      kind: 'project',
-      project: {
-        id: slug,
-        title: $('#pf-p-title').value.trim(),
-        client: $('#pf-p-client').value.trim(),
-        category: $('#pf-p-category').value,
-        summary: $('#pf-p-summary').value.trim(),
-        description: $('#pf-p-desc').value.trim(),
-        tags: $('#pf-p-tags').value.split(',').map(s => s.trim()).filter(Boolean),
-        imageUrl: $('#pf-p-image').value.trim() || null,
-        link: $('#pf-p-link').value.trim() || null,
-      },
-    });
-    if (ok) {
-      pfMsg(isVisible('portfolio') ? 'Project created — it is live on the portfolio page.' : 'Project created. The portfolio page is currently hidden — turn it on under Pages.');
+    const title = $('#pf-p-title').value.trim();
+    if (!title) return say('pf-msg', 'A title is required.', true);
+    if (!writable()) return;
+    const created = () => {
+      say('pf-msg', pageVisible('portfolio') ? 'Project created — it is live on the portfolio page.' : 'Project created. The portfolio page is currently hidden — turn it on under Pages.');
       $('#pf-project-form').classList.add('hidden');
-      ['pf-p-id', 'pf-p-title', 'pf-p-client', 'pf-p-summary', 'pf-p-desc', 'pf-p-tags', 'pf-p-image', 'pf-p-link'].forEach(id => $('#' + id).value = '');
-      loadPortfolio();
-    }
+      for (const id of ['pf-p-id', 'pf-p-title', 'pf-p-client', 'pf-p-summary', 'pf-p-desc', 'pf-p-tags', 'pf-p-image', 'pf-p-link']) $('#' + id).value = '';
+    };
+    await commit('/api/projects', { method: 'POST', body: {
+      id: $('#pf-p-id').value.trim() || undefined,
+      title,
+      client: $('#pf-p-client').value.trim(),
+      category: $('#pf-p-category').value,
+      summary: $('#pf-p-summary').value.trim(),
+      description: $('#pf-p-desc').value.trim(),
+      tags: split($('#pf-p-tags').value),
+      image_url: $('#pf-p-image').value.trim() || null,
+      link: $('#pf-p-link').value.trim() || null,
+    } }, created);
   });
 
   // add-logo quick form
   $('#pf-add-logo').addEventListener('click', async () => {
     const name = $('#pf-l-name').value.trim();
-    if (!name) return pfMsg('Type a client name first.');
-    const ok = await pfCall({
-      kind: 'logo',
-      logo: {
-        name,
-        imageUrl: $('#pf-l-image').value.trim() || null,
-        link: $('#pf-l-link').value.trim() || null,
-      },
+    if (!name) return say('pf-msg', 'Type a client name first.', true);
+    if (!writable()) return;
+    await commit('/api/logos', { method: 'POST', body: {
+      name, image_url: $('#pf-l-image').value.trim() || null, link: $('#pf-l-link').value.trim() || null,
+    } }, () => {
+      say('pf-msg', pageVisible('portfolio') ? 'Client logo added — it is live on the portfolio page.' : 'Client logo added. The portfolio page is currently hidden — turn it on under Pages.');
+      for (const id of ['pf-l-name', 'pf-l-image', 'pf-l-link']) $('#' + id).value = '';
     });
-    if (ok) { pfMsg(isVisible('portfolio') ? 'Client logo added — it is live on the portfolio page.' : 'Client logo added. The portfolio page is currently hidden — turn it on under Pages.'); ['pf-l-name', 'pf-l-image', 'pf-l-link'].forEach(id => $('#' + id).value = ''); loadPortfolio(); }
   });
 
   // add-testimonial form
   $('#pf-add-testimonial').addEventListener('click', () => $('#pf-t-form').classList.toggle('hidden'));
   $('#pf-t-cancel').addEventListener('click', () => $('#pf-t-form').classList.add('hidden'));
   $('#pf-t-create').addEventListener('click', async () => {
-    if (!$('#pf-t-quote').value.trim() || !$('#pf-t-author').value.trim()) return pfMsg('Quote and author are required.');
-    const ok = await pfCall({
-      kind: 'testimonial',
-      testimonial: {
-        quote: $('#pf-t-quote').value.trim(),
-        author: $('#pf-t-author').value.trim(),
-        role: $('#pf-t-role').value.trim(),
-        rating: Number($('#pf-t-rating').value) || 5,
-      },
-    });
-    if (ok) {
-      pfMsg('Testimonial created.');
+    if (!$('#pf-t-quote').value.trim() || !$('#pf-t-author').value.trim()) return say('pf-msg', 'Quote and author are required.', true);
+    if (!writable()) return;
+    await commit('/api/testimonials', { method: 'POST', body: {
+      quote: $('#pf-t-quote').value.trim(),
+      author: $('#pf-t-author').value.trim(),
+      role: $('#pf-t-role').value.trim(),
+      rating: Number($('#pf-t-rating').value) || 5,
+    } }, () => {
+      say('pf-msg', 'Testimonial created.');
       $('#pf-t-form').classList.add('hidden');
-      ['pf-t-quote', 'pf-t-author', 'pf-t-role'].forEach(id => $('#' + id).value = '');
-      loadPortfolio();
-    }
+      for (const id of ['pf-t-quote', 'pf-t-author', 'pf-t-role']) $('#' + id).value = '';
+    });
   });
 
   // ---------- services ----------
-  let SERVICES = [];
-  const ICON_NAMES = { compass: 'Compass', clapperboard: 'Clapperboard', film: 'Film', camera: 'Camera', megaphone: 'Megaphone', users: 'Users' };
-
-  async function loadServices() {
-    try {
-      const r = await fetch('/api/services', { headers: authHeaders() });
-      if (r.status === 401) return loggedOut();
-      const rows = await r.json();
-      if (!Array.isArray(rows)) throw new Error('bad response');
-      SERVICES = rows;
-      renderServices();
-    } catch (e) {
-      $('#svc-list').textContent = 'Could not load services: ' + e.message;
-    }
-  }
-
   function renderServices() {
-    $('#svc-list').innerHTML = SERVICES.map(svc => `
+    $('#svc-list').innerHTML = DATA.services.map(svc => `
       <div class="glass rounded-2xl p-5" data-sid="${esc(svc.id)}">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="flex min-w-0 items-center gap-3">
@@ -691,140 +682,100 @@
             <div class="min-w-0">
               <p class="font-display text-base font-semibold text-white">${esc(svc.title)}</p>
               <p class="mt-0.5 max-w-2xl text-xs text-white/45">${esc(svc.description || '')}</p>
-              <p class="mt-1 text-[10px] uppercase tracking-[0.15em] text-white/35">${esc(ICON_NAMES[svc.icon] || svc.icon)} · ${(svc.features || []).map(esc).join(' · ')}</p>
+              <p class="mt-1 text-[10px] uppercase tracking-[0.15em] text-white/35">${esc(SERVICE_ICONS[svc.icon] || svc.icon)} · ${(svc.features || []).map(esc).join(' · ')}</p>
             </div>
           </div>
-          <div class="flex items-center gap-3">
-            <label class="flex cursor-pointer items-center gap-2 text-xs text-white/60"><input type="checkbox" class="s-active h-4 w-4 accent-[#70a0e3]" ${svc.active !== false ? 'checked' : ''}> Listed</label>
-            <button data-sdel="${esc(svc.id)}" class="rounded-xl border border-white/10 px-3 py-1.5 text-xs font-semibold text-red-300/80 hover:border-red-400/40 hover:text-red-300">Delete</button>
-          </div>
+          ${tools('service', svc.id, svc.active !== false)}
         </div>
-        <div class="svc-edit hidden mt-4 grid gap-3 rounded-xl border border-white/8 bg-white/[0.02] p-4 sm:grid-cols-2">
-          <div class="sm:col-span-2"><label class="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-white/40">Title</label><input class="se-title h-10 w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 text-sm text-white focus:border-peri/50 focus:outline-none" value="${esc(svc.title)}"></div>
-          <div><label class="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-white/40">Icon</label><select class="se-icon h-10 w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 text-sm text-white focus:border-peri/50 focus:outline-none">${Object.entries(ICON_NAMES).map(([v, l]) => `<option value="${v}" ${v === svc.icon ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
-          <div><label class="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-white/40">Card link</label><input class="se-link h-10 w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 text-sm text-white focus:border-peri/50 focus:outline-none" value="${esc(svc.link || '')}" placeholder="/contact"></div>
+        <div class="gc-editor hidden mt-4 grid gap-3 rounded-xl border border-white/8 bg-white/[0.02] p-4 sm:grid-cols-2" data-open="service:${esc(svc.id)}">
+          <div class="sm:col-span-2">${field('se-title', 'Title', svc.title)}</div>
+          <div><label class="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-white/40">Icon</label><select class="se-icon h-10 w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 text-sm text-white focus:border-peri/50 focus:outline-none">${options(Object.entries(SERVICE_ICONS), svc.icon)}</select></div>
+          ${field('se-link', 'Card link', svc.link, 'placeholder="/contact"')}
           <div class="sm:col-span-2"><label class="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-white/40">Description</label><textarea rows="2" class="se-desc w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-white focus:border-peri/50 focus:outline-none">${esc(svc.description || '')}</textarea></div>
-          <div class="sm:col-span-2"><label class="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-white/40">Feature chips (comma-separated)</label><input class="se-features h-10 w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 text-sm text-white focus:border-peri/50 focus:outline-none" value="${esc((svc.features || []).join(', '))}"></div>
-          <div class="sm:col-span-2"><button data-ssave="${esc(svc.id)}" class="justify-self-start rounded-full bg-gradient-to-r from-royal to-twilight px-5 py-2 text-xs font-semibold text-white">Save changes</button></div>
+          <div class="sm:col-span-2">${field('se-features', 'Feature chips (comma-separated)', (svc.features || []).join(', '))}</div>
+          <div class="sm:col-span-2">${saveButton('service:' + esc(svc.id))}</div>
         </div>
-        <button data-sedit class="mt-3 rounded-xl border border-white/10 px-3 py-1.5 text-xs font-semibold text-white/70 hover:border-peri/40 hover:text-white">Edit</button>
       </div>`).join('') || '<p class="text-sm text-white/45">No services yet — add the first card.</p>';
-    bindServiceEvents();
   }
 
-  function svcMsg(text) {
-    const m = $('#svc-msg');
-    m.textContent = text;
-    m.classList.remove('hidden');
-    setTimeout(() => m.classList.add('hidden'), 4000);
-  }
+  const svcTab = $('#tab-services');
+  svcTab.addEventListener('click', async e => {
+    const edit = e.target.closest('[data-edit]');
+    if (edit) { svcTab.querySelector(`.gc-editor[data-open="${edit.dataset.edit}"]`)?.classList.toggle('hidden'); return; }
+    const del = e.target.closest('[data-del]');
+    if (del) {
+      const svc = DATA.services.find(x => x.id === del.dataset.del.split(':')[1]);
+      if (!confirm(`Delete the "${svc ? svc.title : del.dataset.del}" card from the services page?`) || !writable()) return;
+      await commit(`/api/services?id=${encodeURIComponent(del.dataset.del.split(':')[1])}`, { method: 'DELETE' }, () => say('svc-msg', 'Deleted. The services page updates within about a minute.'));
+      return;
+    }
+    const save = e.target.closest('[data-save]');
+    if (!save || !writable()) return;
+    const id = save.dataset.save.split(':')[1];
+    const card = save.closest('.glass');
+    await commit(`/api/services?id=${encodeURIComponent(id)}`, { method: 'PUT', body: {
+      title: val(card, 'se-title'), icon: card.querySelector('.se-icon').value, description: val(card, 'se-desc'),
+      features: split(val(card, 'se-features')), link: val(card, 'se-link') || null,
+    } }, () => say('svc-msg', 'Service card saved.'));
+  });
+  svcTab.addEventListener('change', e => {
+    const box = e.target.closest('[data-toggle]');
+    if (!box) return;
+    if (!writable()) { e.target.checked = !e.target.checked; return; }
+    const id = box.dataset.toggle.split(':')[1];
+    commit(`/api/services?id=${encodeURIComponent(id)}`, { method: 'PUT', body: { active: e.target.checked } }, () => say('svc-msg', e.target.checked ? 'Card listed on the services page.' : 'Card removed from the services page.'));
+  });
 
-  async function svcCall(body, method = 'POST') {
-    const r = await fetch('/api/services', { method, headers: authHeaders(), body: JSON.stringify(body) });
-    const j = await readJson(r);
-    if (r.status === 401) { loggedOut(); return null; }
-    if (!r.ok) { svcMsg(j.error || 'Request failed'); return null; }
-    return j;
-  }
-
-  function bindServiceEvents() {
-    $$('[data-sdel]').forEach(btn => btn.addEventListener('click', async () => {
-      const svc = SERVICES.find(x => x.id === btn.dataset.sdel);
-      if (!confirm(`Delete the "${svc ? svc.title : btn.dataset.sdel}" card from the services page?`)) return;
-      const ok = await svcCall({ kind: 'delete', id: btn.dataset.sdel });
-      if (ok) { svcMsg('Deleted. The services page updates within about a minute.'); loadServices(); }
-    }));
-    $$('[data-sedit]').forEach(btn => btn.addEventListener('click', () => {
-      const box = btn.closest('[data-sid]').querySelector('.svc-edit');
-      if (box) box.classList.toggle('hidden');
-    }));
-    $$('[data-ssave]').forEach(btn => btn.addEventListener('click', async () => {
-      const card = btn.closest('[data-sid]');
-      const ok = await svcCall({
-        services: [{
-          id: btn.dataset.ssave,
-          title: card.querySelector('.se-title').value.trim(),
-          icon: card.querySelector('.se-icon').value,
-          description: card.querySelector('.se-desc').value.trim(),
-          features: card.querySelector('.se-features').value.split(',').map(x => x.trim()).filter(Boolean),
-          link: card.querySelector('.se-link').value.trim() || undefined,
-        }],
-      }, 'PUT');
-      if (ok) { svcMsg('Service card saved.'); loadServices(); }
-    }));
-    $$('.s-active').forEach(ch => ch.addEventListener('change', () => {
-      const id = ch.closest('[data-sid]').dataset.sid;
-      svcCall({ services: [{ id, active: ch.checked }] }, 'PUT').then(() => svcMsg('Saved.'));
-    }));
-  }
-
-  $('#svc-reload').addEventListener('click', () => loadServices());
+  $('#svc-reload').addEventListener('click', () => refresh().catch(() => {}));
   $('#svc-add').addEventListener('click', () => $('#svc-form').classList.toggle('hidden'));
   $('#svc-f-cancel').addEventListener('click', () => $('#svc-form').classList.add('hidden'));
   $('#svc-f-create').addEventListener('click', async () => {
     const title = $('#svc-f-title').value.trim();
-    if (!title) return svcMsg('A title is required.');
-    const ok = await svcCall({
-      service: {
-        title,
-        icon: $('#svc-f-icon').value,
-        description: $('#svc-f-desc').value.trim(),
-        features: $('#svc-f-features').value.split(',').map(x => x.trim()).filter(Boolean),
-        link: $('#svc-f-link').value.trim() || undefined,
-      },
-    });
-    if (ok) {
-      svcMsg('Service card created — it is live on the services page within about a minute.');
-      ['svc-f-title', 'svc-f-desc', 'svc-f-features', 'svc-f-link'].forEach(id => $('#' + id).value = '');
+    if (!title) return say('svc-msg', 'A title is required.', true);
+    if (!writable()) return;
+    await commit('/api/services', { method: 'POST', body: {
+      title, icon: $('#svc-f-icon').value, description: $('#svc-f-desc').value.trim(),
+      features: split($('#svc-f-features').value), link: $('#svc-f-link').value.trim() || null,
+    } }, () => {
+      say('svc-msg', 'Service card created — it is live on the services page within about a minute.');
+      for (const id of ['svc-f-title', 'svc-f-desc', 'svc-f-features', 'svc-f-link']) $('#' + id).value = '';
       $('#svc-form').classList.add('hidden');
-      loadServices();
-    }
+    });
   });
 
   // ---------- pages visibility ----------
-  const PAGES = [
-    ['index', 'Home'], ['agency', 'Agency'], ['services', 'Services'],
-    ['store', 'Store'], ['portfolio', 'Portfolio'], ['process', 'Process'], ['contact', 'Contact'],
-  ];
+  const pageVisible = key => key === 'index' || (config().pagesVisible || {})[key] !== false;
 
-  const isVisible = key => key === 'index' || !CURRENT_CFG.pagesVisible || CURRENT_CFG.pagesVisible[key] !== false;
-
-  function renderPages(cfg) {
-    const vis = cfg.pagesVisible || {};
-    $('#pages-list').innerHTML = PAGES.map(([key, label]) => `
-      <label class="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-white/10 bg-white/[0.03] px-5 py-4 ${key === 'index' ? 'opacity-60' : ''}">
+  function renderPages() {
+    const vis = config().pagesVisible || {};
+    $('#pages-list').innerHTML = PAGES.map(({ key, label, locked }) => `
+      <label class="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-white/10 bg-white/[0.03] px-5 py-4 ${locked ? 'opacity-60' : ''}">
         <span class="text-sm font-medium text-white/85">${label}${key === 'portfolio' ? '<span class="mt-0.5 block text-xs font-normal text-white/45">Hidden until you switch it on</span>' : ''}</span>
-        <input type="checkbox" data-page="${key}" class="pg-vis h-5 w-5 accent-[#70a0e3]" ${vis[key] !== false ? 'checked' : ''} ${key === 'index' ? 'disabled title="The home page cannot be hidden"' : ''}>
+        <input type="checkbox" data-page="${key}" class="pg-vis h-5 w-5 accent-[#70a0e3]" ${vis[key] !== false ? 'checked' : ''} ${locked ? 'disabled title="The home page cannot be hidden"' : ''}>
       </label>`).join('');
   }
 
   $('#pages-save').addEventListener('click', async () => {
+    if (!writable()) return;
     const pagesVisible = {};
-    $$('.pg-vis').forEach(ch => pagesVisible[ch.dataset.page] = ch.checked);
-    const value = { ...CURRENT_CFG, pagesVisible };
-    const msg = $('#pages-msg');
-    try {
-      const r = await fetch('/api/config', { method: 'PUT', headers: authHeaders(), body: JSON.stringify({ value }) });
-      const j = await r.json();
-      if (r.ok) {
-        msg.textContent = 'Saved — hidden pages redirect visitors to the home page and leave the navigation. Visitors see the change within about a minute.';
-        CURRENT_CFG = value;
-      } else if (r.status === 401) { loggedOut(); return; }
-      else msg.textContent = j.error || 'Save failed';
-    } catch (e) { msg.textContent = 'Save failed: ' + e.message; }
-    msg.classList.remove('hidden');
+    $$('.pg-vis').forEach(ch => { pagesVisible[ch.dataset.page] = ch.checked; });
+    await commit('/api/config', { method: 'PUT', body: { value: { pagesVisible } } }, () => say('pages-msg', 'Saved — hidden pages redirect visitors to the home page and leave the navigation. Visitors see the change within about a minute.'));
   });
 
   // ---------- orders ----------
-  async function loadOrders() {
+  // "2 × Rs. 1,800 = Rs. 3,600" for unit lines; a catalog-size package is
+  // priced as a whole, so its size is shown instead of a multiplication
+  const lineLabel = i => (i.qty > 1 && Number(i.unitPrice) * i.qty !== Number(i.total))
+    ? `package of ${i.qty} items = ${fmt(i.total)}`
+    : `${i.qty} × ${fmt(i.unitPrice)} = ${fmt(i.total)}`;
+
+  function renderOrders() {
     const el = $('#order-list');
-    el.textContent = 'Loading…';
-    try {
-      const r = await fetch('/api/orders?limit=100', { headers: authHeaders() });
-      if (r.status === 401) return loggedOut();
-      const orders = await r.json();
-      if (!Array.isArray(orders) || !orders.length) { el.textContent = 'No orders yet.'; return; }
-      el.innerHTML = orders.map(o => `
+    const orders = DATA.orders;
+    if (!orders.length) { el.textContent = 'No orders yet.'; return; }
+    el.innerHTML = orders.map(o => {
+      const enquiry = o.kind === 'contact';
+      return `
       <div class="glass rounded-2xl p-5" data-oid="${esc(o.id)}">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -832,23 +783,32 @@
             <p class="text-xs text-white/45">${esc(o.email)}${o.phone ? ' · ' + esc(o.phone) : ''} · ${new Date(o.created_at).toLocaleString()}</p>
           </div>
           <div class="flex items-center gap-2">
-            <span class="rounded-full border border-peri/25 bg-peri/10 px-2.5 py-1 text-[10px] font-semibold text-peri">${o.kind}</span>
-            <span class="font-display text-lg font-bold text-bio-bright tabular-nums">${fmt(o.total)}</span>
-            <select class="o-status rounded-xl border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-xs text-white/70 focus:outline-none">
-              ${['new', 'contacted', 'won', 'archived'].map(s => `<option value="${s}" ${s === o.status ? 'selected' : ''}>${s}</option>`).join('')}
-            </select>
+            <span class="rounded-full border border-peri/25 bg-peri/10 px-2.5 py-1 text-[10px] font-semibold text-peri">${enquiry ? 'enquiry' : 'package'}</span>
+            ${enquiry ? '' : `<span class="font-display text-lg font-bold text-bio-bright tabular-nums">${fmt(o.total)}</span>`}
+            <select aria-label="Order status" class="o-status rounded-xl border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-xs text-white/70 focus:outline-none">${options(ORDER_STATUSES.map(s => [s, s[0].toUpperCase() + s.slice(1)]), o.status)}</select>
           </div>
         </div>
-        ${(o.items && o.items.length) ? `<ul class="mt-3 space-y-1 text-xs text-mist/70">${o.items.map(i => `<li>• ${esc(i.name)} — ${i.qty} × ${fmt(i.unitPrice)} = ${fmt(i.total)}</li>`).join('')}</ul>` : ''}
+        ${(o.items || []).length ? `<ul class="mt-3 space-y-1 text-xs text-mist/70">${o.items.map(i => `<li>• ${esc(i.name)} — ${lineLabel(i)}</li>`).join('')}</ul>` : ''}
         ${o.message ? `<p class="mt-3 rounded-xl border border-white/8 bg-white/[0.03] p-3 text-xs leading-relaxed text-mist/80">${esc(o.message)}</p>` : ''}
-      </div>`).join('');
-      $$('.o-status').forEach(sel => sel.addEventListener('change', async e => {
-        const id = e.target.closest('[data-oid]').dataset.oid;
-        await fetch('/api/orders', {
-          method: 'PATCH', headers: authHeaders(),
-          body: JSON.stringify({ id, status: e.target.value }),
-        });
-      }));
-    } catch (e) { el.textContent = 'Could not load orders: ' + e.message; }
+        ${!enquiry && o.display_currency === 'USD' ? '<p class="mt-2 text-[10px] text-white/35">Prices were shown to this customer in US dollars; the total above is in rupees.</p>' : ''}
+      </div>`;
+    }).join('');
   }
+
+  $('#tab-orders').addEventListener('change', async e => {
+    const sel = e.target.closest('.o-status');
+    if (!sel) return;
+    const id = sel.closest('[data-oid]').dataset.oid;
+    const status = sel.value;
+    try {
+      await api(`/api/orders?id=${encodeURIComponent(id)}&status=${status}`, { method: 'PUT' });
+      const order = DATA.orders.find(o => o.id === id);
+      if (order) order.status = status;
+      sel.classList.add('gc-saved');
+      setTimeout(() => sel.classList.remove('gc-saved'), 900);
+    } catch (err) {
+      lastError(err.message);
+      renderOrders();
+    }
+  });
 })();

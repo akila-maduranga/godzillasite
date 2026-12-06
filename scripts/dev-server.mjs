@@ -14,6 +14,10 @@ import { dirname, join, extname, normalize } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { startMockSupabase } from './mock-supabase.mjs';
 
+// Files whose name carries a content hash never change: let the browser keep them.
+const IMMUTABLE = /\.[0-9a-f]{10}\.(js|css)$/;
+const HASHED = /(^|\/)[0-9a-f]{16}\.css$/;                        // original hashed stylesheets
+
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 // Like Vercel with a build command, static files are served from dist/
@@ -23,7 +27,7 @@ const DIST = join(ROOT, 'dist');
 if (!existsSync(DIST)) {
   console.log('dist/ not found — running the build first (npm run build)…');
   const { execSync } = await import('node:child_process');
-  execSync(`"${process.execPath}" "${join(ROOT, 'scripts', 'build-templates.mjs')}"`, { stdio: 'inherit' });
+  execSync(`"${process.execPath}" "${join(ROOT, 'scripts', 'build.mjs')}"`, { stdio: 'inherit' });
 }
 const args = process.argv.slice(2);
 const PORT = Number(args[args.indexOf('--port') + 1]) || 5199;
@@ -62,7 +66,7 @@ const MIME = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.mjs': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.xml': 'application/xml; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml',
-  '.woff2': 'font/woff2', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json',
+  '.woff2': 'font/woff2', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json', '.avif': 'image/avif',
 };
 const securityHeaders = (vc.headers || []).find(h => h.source === '/(.*)')?.headers || [];
 
@@ -81,7 +85,11 @@ function serveStatic(req, res, pathname) {
   }
   if (!existsSync(file) || !statSync(file).isFile()) return false;
   const ext = extname(file);
-  const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=3600' };
+  const cached = ext === '.html' ? 'no-cache'
+    : IMMUTABLE.test(rel) ? 'public, max-age=31536000, immutable'  // content-hashed bundles
+    : HASHED.test(rel) ? 'public, max-age=31536000, immutable'     // original hashed assets
+    : 'public, max-age=86400';
+  const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': cached };
   send(res, 200, req.method === 'HEAD' ? undefined : readFileSync(file), headers);
   return true;
 }
@@ -102,9 +110,11 @@ async function callFunction(name, req, res, url, bodyRaw) {
   const vreq = { method: req.method, url: url.pathname + url.search, query, headers: req.headers, body: parsed, cookies: {} };
   const out = { status: 200, headers: {} };
   const vres = {
-    statusCode: 200,
     headersSent: false,
-    status(code) { out.status = code; this.statusCode = code; return this; },
+    // res.statusCode = 404 is how the handlers set the status
+    get statusCode() { return out.status; },
+    set statusCode(code) { out.status = code; },
+    status(code) { out.status = code; return this; },
     setHeader(k, v) { out.headers[k] = v; return this; },
     getHeader(k) { return out.headers[k]; },
     removeHeader(k) { delete out.headers[k]; },
@@ -157,6 +167,11 @@ const server = http.createServer((req, res) => {
         return send(res, r.permanent ? 308 : 302, '', { Location: location });
       }
       // 2. rewrites — pages and the sitemap go to functions
+      if (mock && pathname === '/__dev/db') {
+        // dev-only switch used by the tests: simulate a database outage
+        mock.setDown(url.searchParams.get('down') === '1');
+        return send(res, 200, JSON.stringify({ down: url.searchParams.get('down') === '1' }), { 'Content-Type': 'application/json' });
+      }
       for (const r of routes) {
         if (r.type !== 'rewrite') continue;
         const m = r.re.exec(pathname);

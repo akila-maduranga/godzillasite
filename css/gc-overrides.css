@@ -35,7 +35,9 @@ main { display: block; }
 #gc-menu {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  /* below the fixed header (z-50): the menu leaves that space free, so the
+     header button stays reachable and becomes the Close button */
+  z-index: 40;
   display: grid;
   grid-template-rows: 0fr;
   transition: grid-template-rows .45s cubic-bezier(.32, .72, 0, 1);
@@ -521,3 +523,25 @@ a:hover > .gc-logo-img, div:hover > .gc-logo-img { opacity: 1; }
 }
 .gc-remove:focus-visible { outline: 2px solid rgba(255, 130, 130, .4); outline-offset: 1px; }
 @media (prefers-reduced-motion: reduce) { .gc-remove { transition: none; } }
+
+/* ---- 13. admin panel: deployment health banner and saved feedback ----
+   Shown at the top of the admin panel when an environment variable is
+   missing, the database is unreachable, or the bundled sample catalogue is
+   being served. Same glass surface and palette as the panel's cards. */
+.gc-banner {
+  margin: 0 0 1.25rem;
+  padding: .85rem 1.15rem;
+  border: 1px solid rgba(255, 255, 255, .1);
+  border-radius: 1rem;
+  background: rgba(255, 255, 255, .03);
+  font-size: .85rem;
+  line-height: 1.6;
+  color: rgba(184, 196, 232, .9);
+}
+.gc-banner.is-warn {
+  border-color: rgba(252, 165, 165, .35);
+  background: rgba(252, 165, 165, .07);
+  color: #fecaca;
+}
+.gc-banner code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .8rem; color: #fff; }
+.gc-saved { border-color: rgba(112, 160, 227, .7) !important; }

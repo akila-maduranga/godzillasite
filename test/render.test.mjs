@@ -1,107 +1,226 @@
-// Unit tests for the pure SSR renderer (no I/O).
-import { test } from 'node:test';
+// Server-side rendering: every page, hidden pages, escaping of database
+// text, the bundled fallback when the database is unreachable, and the
+// build tools (seed parser, bundler).
+import test from 'node:test';
 import assert from 'node:assert/strict';
-import { renderPage, pageKey } from '../lib/ssr/render.js';
-import { withDefaults } from '../lib/server/config.js';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { setup, call } from './helpers.mjs';
+import { renderPage, pageKey, jsonForScript } from '../server/render.js';
+import { handler as ssrRoute } from '../server/routes/ssr.js';
+import { handler as sitemap } from '../server/routes/sitemap.js';
+import { handler as orders } from '../server/routes/orders.js';
+import { handler as admin } from '../server/routes/admin.js';
+import { withDefaults } from '../server/config.js';
+import { on } from '../server/http.js';
+import { createLRU } from '../server/cache.js';
+import { dataChanged, getSnapshot } from '../server/repo.js';
+import { SEED_DATA } from '../server/seed-data.generated.js';
+import { PAGE_KEYS } from '../shared/catalog.js';
+import { esc } from '../shared/text.js';
+import { applyDefaults, parseSeedSql, readSeed, TABLES } from '../scripts/seed-parse.mjs';
+import { bundle } from '../scripts/bundle.mjs';
 
-const data = (config, extra = {}) => ({
-  config,
-  products: [{ id: 'p1', category: 'graphic', name: 'Poster', tagline: 'T', pricing: { kind: 'flat', standard: 5000 }, active: true }],
-  portfolio: {
-    projects: [{ id: 'proj', title: 'Site', category: 'web', summary: 'S', active: true }],
-    logos: [], testimonials: [{ id: 1, quote: 'Great', author: 'A', role: 'R', rating: 5 }],
-  },
-  base: 'https://example.com',
-  ...extra,
-});
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const CONFIG = withDefaults({ pagesVisible: { portfolio: true } });
+const data = extra => ({ config: CONFIG, products: SEED_DATA.products, services: SEED_DATA.services, portfolio: { projects: SEED_DATA.portfolio_projects, logos: SEED_DATA.client_logos, testimonials: SEED_DATA.testimonials }, base: 'https://example.test', ...extra });
 
-test('pageKey accepts the forms Vercel can send', () => {
-  assert.equal(pageKey('store'), 'store');
-  assert.equal(pageKey('/'), 'index');
-  assert.equal(pageKey(''), 'index');
-  assert.equal(pageKey('index.html'), 'index');
-  assert.equal(pageKey(' Portfolio '), 'portfolio');
+const ssr = on(ssrRoute);
+const state = html => JSON.parse(html.match(/<script type="application\/json" id="gc-state">([\s\S]*?)<\/script>/)[1]);
+
+test('pageKey(): only the seven known pages', () => {
+  for (const k of PAGE_KEYS) assert.equal(pageKey(k), k);
+  assert.equal(pageKey('/store'), 'store');
+  assert.equal(pageKey('store/'), 'store');
   assert.equal(pageKey('admin'), null);
-  assert.equal(pageKey('../etc'), null);
+  assert.equal(pageKey('<script>'), null);
+  assert.equal(pageKey(undefined), 'index'); // no page name means the home page
+  assert.equal(pageKey(''), 'index');
 });
 
-test('a hidden page is not rendered at all', () => {
-  const out = renderPage('portfolio', data(withDefaults(null)));
-  assert.deepEqual(out, { status: 302, location: '/' });
+test('every page renders with one head block, its data and valid structured data', () => {
+  for (const page of PAGE_KEYS) {
+    const r = renderPage(page, data());
+    assert.equal(r.status, 200, page);
+    assert.equal(typeof r.html === 'string' && r.html.length > 5000, true, page);
+    assert.equal((r.html.match(/id="gc-state"/g) || []).length, 1, page);
+    const s = state(r.html);
+    assert.equal(s.page, page);
+    assert.equal(s.base, 'https://example.test');
+    assert.equal(s.products.length, SEED_DATA.products.length);
+    assert.equal(r.html.includes('<!--GC:'), false, `${page}: no slot marker left behind`);
+    assert.equal(r.html.includes('undefined'), false, `${page}: no "undefined" in the page`);
+    // one LocalBusiness block, parsed back from the page
+    const blocks = [...r.html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map(m => JSON.parse(m[1]));
+    assert.equal(blocks[0]['@type'], 'LocalBusiness', page);
+    assert.equal(blocks[0].email, CONFIG.contactEmail);
+    assert.equal(blocks[0].url, 'https://example.test' + (page === 'index' ? '/' : `/${page}`));
+  }
 });
 
-test('the home page cannot be hidden, even with a forged config', () => {
-  const cfg = withDefaults({ pagesVisible: { index: false } });
-  assert.equal(cfg.pagesVisible.index, true);
-  assert.equal(renderPage('index', data(cfg)).status, 200);
+test('the store page: one card per product, real icons, a Service per product in the structured data', () => {
+  const { html } = renderPage('store', data());
+  const cards = (html.match(/<article class="glass group relative flex flex-col/g) || []).length;
+  assert.equal(cards, SEED_DATA.products.length); // each product once
+  assert.equal(html.includes('width=&quot;24&quot;'), false); // icons are markup, not escaped text
+  assert.equal(html.includes('width="24"'), true);
+  assert.equal(html.includes("'<svg"), false);
+  const graph = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map(m => JSON.parse(m[1])).find(b => b['@graph']);
+  assert.equal(graph['@graph'].length, SEED_DATA.products.length);
+  assert.equal(graph['@graph'].every(x => x['@type'] === 'Service' && x.offers.priceCurrency === 'LKR'), true);
+  const prices = [...html.matchAll(/class="tabular-nums gc-price">([^<]+)</g)].map(m => m[1]);
+  assert.equal(prices.length > 0, true);
 });
 
-test('hidden pages are removed from the navigation on every page', () => {
-  const html = renderPage('index', data(withDefaults(null))).html;
-  const links = html.match(/<a\b[^>]*href="\/portfolio"[^>]*>/g);
-  assert.ok(links.length >= 1);
-  for (const tag of links) assert.match(tag, /gc-page-hidden/, tag);
-  assert.match(html, /\.gc-page-hidden\{display:none!important\}/);
-  // a visible page keeps its normal link
-  assert.doesNotMatch(html, /<a\b[^>]*class="[^"]*gc-page-hidden[^"]*"[^>]*href="\/store"/);
+test('the services page: one card per service with its icon', () => {
+  const { html } = renderPage('services', data());
+  // the service icons are the large ones; the navigation has small icons of its own
+  assert.equal((html.match(/class="lucide lucide-[a-z]+ h-6 w-6 text-peri"/g) || []).length, SEED_DATA.services.length);
+  for (const s of SEED_DATA.services) assert.equal(html.includes(`<h3 class="font-display mt-6 text-xl font-semibold leading-snug text-white">${esc(s.title)}</h3>`), true, s.title);
 });
 
-test('published portfolio renders and its link stays visible', () => {
-  const cfg = withDefaults({ pagesVisible: { portfolio: true } });
-  const html = renderPage('portfolio', data(cfg)).html;
-  assert.match(html, /data-pid="proj"/);
-  assert.match(html, /“Great”|Great/);
-  const home = renderPage('index', data(cfg)).html;
-  const portfolioLinks = home.match(/<a\b[^>]*href="\/portfolio"[^>]*>/g) || [];
-  assert.ok(portfolioLinks.length >= 1);
-  for (const tag of portfolioLinks) assert.doesNotMatch(tag, /gc-page-hidden/, tag);
+test('the portfolio page: projects, client logos and testimonials come from the data', () => {
+  const { html } = renderPage('portfolio', data());
+  const count = (re) => (html.match(re) || []).length;
+  assert.equal(count(/data-pid="/g), SEED_DATA.portfolio_projects.length);
+  assert.equal(count(/class="gc-logo-text/g), SEED_DATA.client_logos.length);
+  assert.equal(count(/<blockquote/g), SEED_DATA.testimonials.length);
+  assert.equal(html.includes('data-category="branding"'), true); // the categories added to the portfolio
 });
 
-test('store cards are in the first HTML byte and unlisted products never appear', () => {
-  const html = renderPage('store', data(withDefaults(null), {
-    products: [
-      { id: 'a', category: 'graphic', name: 'Alpha Service', pricing: { kind: 'flat', standard: 9000 } },
-      { id: 'b', category: 'logo', name: 'Logo Mark', pricing: { kind: 'unit', standard: 25000, unit: 'logo', max: 10 } },
-    ],
-  })).html;
-  assert.equal((html.match(/data-product="/g) || []).length, 2);
-  assert.match(html, /Alpha Service/);
-  assert.match(html, /Logo Mark/);
-  assert.match(html, /Rs\. 9,000/);
-  assert.match(html, /Rs\. 25,000/);
-  assert.match(html, /"price":"9000"/); // Service offers in JSON-LD
-  assert.doesNotMatch(html, /__GC_BASE__/); // every absolute URL uses the site's own domain
-  assert.match(html, /https:\/\/example\.com\/store/);
+test('text from the database is escaped wherever it is printed', () => {
+  const evil = { id: 'evil', name: '<img src=x onerror=alert(1)>(&"\')', category: 'graphic', active: true, pricing: { kind: 'flat', standard: 5 } };
+  const { html } = renderPage('store', data({ products: [evil] }));
+  assert.equal(html.includes('<img src=x'), false);
+  assert.equal(html.includes('&lt;img src=x onerror=alert(1)&gt;(&amp;&quot;&#39;)'), true);
+  assert.equal(html.includes('data-product="evil"'), true);
+  // and it is safe inside the embedded JSON too
+  assert.equal(state(html).products[0].name, evil.name);
+  assert.equal(html.includes('<script type="application/json" id="gc-state">{"page":"store"</script>'), false);
+  assert.equal(jsonForScript({ a: '</script><script>alert(1)</script>' }), '{"a":"\\u003c/script>\\u003cscript>alert(1)\\u003c/script>"}');
 });
 
-test('database values cannot inject markup', () => {
-  const evil = '"><script>alert(1)</script>';
-  const html = renderPage('store', data(withDefaults(null), {
-    products: [{ id: 'x', category: 'graphic', name: evil, tagline: evil, pricing: { kind: 'flat', standard: 1 } }],
-  })).html;
-  assert.doesNotMatch(html, /<script>alert\(1\)/);
-  assert.match(html, /&lt;script&gt;/);
+test('an unsafe link is dropped; a safe one is kept', () => {
+  const bad = { id: 'p1', title: 'Case', category: 'branding', active: true, link: 'javascript:alert(1)', image_url: 'javascript:alert(1)' };
+  const good = { ...bad, id: 'p2', link: 'https://example.com/case', image_url: '/images/case.jpg' };
+  const portfolio = { projects: [bad, good], logos: [], testimonials: [] };
+  const { html } = renderPage('portfolio', data({ portfolio }));
+  // the raw value may sit in the embedded data; it must never reach an attribute
+  assert.equal(/(?:href|src)="javascript:/.test(html), false);
+  assert.equal(html.includes('href="https://example.com/case"'), true);
+  assert.equal(html.includes('src="/images/case.jpg"'), true);
 });
 
-test('contact details from the admin panel replace the defaults', () => {
-  const cfg = withDefaults({ contactEmail: 'hello@new.example', whatsapp: 'https://wa.me/94771234567' });
-  const html = renderPage('contact', data(cfg)).html;
-  assert.doesNotMatch(html, /godzillagraphic7323@gmail\.com/);
-  assert.match(html, /hello@new\.example/);
-  assert.match(html, /wa\.me\/94771234567/);
+test('a page the admin switched off redirects to the home page', () => {
+  const config = withDefaults({ pagesVisible: { portfolio: true, contact: false } });
+  assert.deepEqual(renderPage('contact', data({ config })), { status: 302, location: '/' });
+  assert.equal(renderPage('portfolio', data({ config })).status, 200);
+  // the home page cannot be switched off
+  assert.equal(renderPage('index', data({ config: withDefaults({ pagesVisible: { index: false } }) })).status, 200);
+  assert.equal(renderPage('nope', data()).status, 404);
 });
 
-test('closed store shows a notice instead of failing', () => {
-  const cfg = withDefaults({ storeOpen: false });
-  const html = renderPage('store', data(cfg)).html;
-  assert.match(html, /temporarily closed/);
+test('links to a switched-off page are hidden in the navigation of every other page', () => {
+  const config = withDefaults({ pagesVisible: { portfolio: true, store: false } });
+  const { html } = renderPage('index', data({ config }));
+  const storeLink = html.match(/<a[^>]*href="\/store"[^>]*>/)[0];
+  assert.equal(storeLink.includes('gc-page-hidden'), true);
+  assert.equal(html.match(/<a[^>]*href="\/contact"[^>]*>/)[0].includes('gc-page-hidden'), false);
+  // the switched-off page itself is refused
+  assert.equal(renderPage('store', data({ config })).status, 302);
 });
 
-test('empty data renders friendly notices', () => {
-  const html = renderPage('store', data(withDefaults(null), { products: [] })).html;
-  assert.match(html, /catalogue is being updated/);
-  const pf = renderPage('portfolio', data(withDefaults({ pagesVisible: { portfolio: true } }), {
-    portfolio: { projects: [], logos: [], testimonials: [] },
-  })).html;
-  assert.match(pf, /check back shortly/);
+test('contact details in the page come from the configuration', () => {
+  const config = { ...CONFIG, contactEmail: 'hello@example.com', contactPhone: '+94 7 1234 5678', whatsapp: 'https://wa.link/abc' };
+  const { html } = renderPage('contact', data({ config }));
+  assert.equal(html.includes('href="mailto:hello@example.com"'), true);
+  assert.equal(html.includes('href="tel:+94712345678"'), true);
+  assert.equal(html.includes('https://wa.link/abc'), true);
+  assert.equal(html.includes(CONFIG.contactEmail), false);
+});
+
+test('an empty catalogue and an empty portfolio show a notice instead of nothing', () => {
+  const empty = renderPage('store', data({ products: [] })).html;
+  assert.equal(empty.includes('gc-notice'), true);
+  assert.equal(empty.includes(CONFIG.contactEmail), true);
+  const pf = renderPage('portfolio', data({ portfolio: { projects: [], logos: [], testimonials: [] } })).html;
+  assert.equal((pf.match(/gc-empty-grid/g) || []).length >= 2, true);
+});
+
+test('a closed store shows its notice above the catalogue', () => {
+  const { html } = renderPage('store', data({ config: { ...CONFIG, storeOpen: false } }));
+  assert.equal((html.match(/gc-store-closed/g) || []).length, 1);
+});
+
+test('GET /api/ssr: pages are cached per data revision and hidden pages answer 302', async t => {
+  const { db } = await setup(t);
+  let r = await call(ssr, 'GET', '/api/ssr?page=store');
+  assert.equal(r.status, 200);
+  assert.match(r.headers['content-type'], /text\/html/);
+  assert.equal(state(r.text).page, 'store');
+  assert.equal((await call(ssr, 'HEAD', '/api/ssr?page=store')).text, '');
+  assert.equal((await call(ssr, 'GET', '/api/ssr?page=nope')).status, 404);
+  assert.equal((await call(ssr, 'POST', '/api/ssr?page=store')).status, 405);
+
+  // the portfolio page is switched off by default
+  r = await call(ssr, 'GET', '/api/ssr?page=portfolio');
+  assert.equal(r.status, 302);
+  assert.equal(r.headers.location, '/');
+
+  // switched on through the config route: the cached redirect must not survive
+  const token = { authorization: `Bearer ${(await import('../server/auth.js')).makeToken()}` };
+  await call((await import('../server/routes/config.js')).handler, 'PUT', '/api/config', { headers: token, body: { value: { pagesVisible: { portfolio: true } } } });
+  r = await call(ssr, 'GET', '/api/ssr?page=portfolio');
+  assert.equal(r.status, 200);
+  assert.equal(state(r.text).page, 'portfolio');
+  assert.equal(db.site_config[0].value.pagesVisible.portfolio, true);
+  // and it is listed in the sitemap now
+  assert.equal((await call(sitemap, 'GET', '/sitemap.xml', { headers: { host: 'x.test' } })).text.includes('/portfolio'), true);
+});
+
+test('createLRU(): bounded, most recently used first', () => {
+  const lru = createLRU(2);
+  lru.set('a', 1);
+  lru.set('b', 2);
+  assert.equal(lru.get('a'), 1);          // a becomes the most recently used
+  lru.set('c', 3);                       // evicts b
+  assert.equal(lru.get('b'), undefined);
+  assert.equal(lru.get('a'), 1);
+  assert.equal(lru.get('c'), 3);
+  assert.equal(lru.size, 2);
+  lru.clear();
+  assert.equal(lru.size, 0);
+});
+
+test('seed parser: supabase/seed.sql becomes the rows the site falls back to', () => {
+  const seed = readSeed();
+  for (const table of ['products', 'services', 'portfolio_projects', 'client_logos', 'testimonials']) {
+    assert.equal(seed[table].length, SEED_DATA[table].length, table);
+    assert.equal(seed[table].length > 0, true, table);
+  }
+  assert.equal(seed.products.find(p => p.id === 'web-upload').pricing.kind, 'tiered');
+  assert.equal(typeof seed.products[0].pricing.standard + typeof seed.products[0].active, 'numberboolean');
+  // the portfolio categories added to the admin panel are in use
+  const categories = new Set(seed.portfolio_projects.map(p => p.category));
+  for (const c of ['social', 'content', 'branding']) assert.equal(categories.has(c), true, c);
+  assert.deepEqual(Object.values(parseSeedSql('select 1;')).every(rows => rows.length === 0), true);
+  assert.equal(TABLES.includes('orders'), true);
+});
+
+test('applyDefaults(): what Postgres would fill in on insert', () => {
+  const row = applyDefaults('products', { id: 'x', name: 'X' });
+  assert.equal(row.active, true);
+  assert.equal(row.icon, 'Package');
+  assert.equal(row.created_at > '2020', true);
+  assert.equal(applyDefaults('nope', { a: 1 }).a, 1);
+});
+
+test('bundler: one script per entry, every import resolved, no import left', () => {
+  for (const entry of ['core.js', 'store.js', 'admin.js']) {
+    const code = bundle(join(ROOT, 'js', entry));
+    assert.equal(/\bimport\s*[{('"]/.test(code), false, `${entry}: imports are inlined`);
+    assert.equal(code.includes('// ---- shared/'), true, `${entry}: shared modules are inlined`);
+    assert.equal(code.includes('export '), false, `${entry}: no export keyword in a classic script bundle`);
+  }
+  assert.throws(() => bundle(join(ROOT, 'js', 'missing.js')));
 });

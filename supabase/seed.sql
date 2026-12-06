@@ -1,4 +1,7 @@
--- Seed the 16 catalog products extracted from the original site.
+-- Seed data for Godzilla Cinegraph. Every statement is an upsert, so the file
+-- can be run again after an update without duplicating rows.
+
+-- The 16 catalog products of the store.
 insert into products (id, category, name, tagline, note, icon, sort, pricing) values
   ('artwork', 'graphic', 'Custom Artwork', 'Single creative artworks, designed or retouched to your brief.', '', 'Palette', 0, '{"kind": "unit", "unit": "artwork", "unitPlural": "artworks", "standard": 1800, "bulkMin": 5, "bulkRate": 1500, "packageRate": 1000, "min": 1, "max": 20, "defaultQty": 1}'::jsonb),
   ('carousel', 'graphic', 'Social Media Carousel', 'Slide-by-slide storytelling for feeds that swipe, priced per page.', 'A 5 page carousel comes to Rs. 3,250 at the standard rate.', 'Layers', 1, '{"kind": "unit", "unit": "page", "unitPlural": "pages", "standard": 650, "packageRate": 450, "min": 1, "max": 10, "defaultQty": 5}'::jsonb),
@@ -18,8 +21,11 @@ insert into products (id, category, name, tagline, note, icon, sort, pricing) va
   ('web-upload', 'web', 'Product Upload & Catalog Setup', 'Your e-commerce catalog uploaded, tagged and inventory-ready.', '', 'Store', 15, '{"kind": "tiered", "includes": ["Product title, detailed description and pricing setup", "Product image optimization: resizing and web compression", "Correct category and tag mapping", "Inventory setup: stock quantity and SKU assignment"], "tiers": [{"label": "Up to 15 items", "short": "15", "items": 15, "standard": 4500, "packageRate": 3500}, {"label": "Up to 25 items", "short": "25", "items": 25, "standard": 7000, "packageRate": 6000}, {"label": "Up to 50 items", "short": "50", "items": 50, "standard": 12500, "packageRate": 11500}, {"label": "Up to 100 items", "short": "100", "items": 100, "standard": 22000, "packageRate": 21000}, {"label": "Up to 150 items", "short": "150", "items": 150, "standard": 32000, "packageRate": 31000}]}'::jsonb)
 on conflict (id) do update set name = excluded.name, tagline = excluded.tagline, note = excluded.note, pricing = excluded.pricing, updated_at = now();
 
-insert into site_config (key, value) values ('site', '{"currency": "LKR", "currencySymbol": "Rs.", "packageMinQty": 2, "contactEmail": "godzillagraphic7323@gmail.com", "contactPhone": "+94 77 423 2772", "whatsapp": "https://wa.link/4urkaw", "storeOpen": true}'::jsonb)
+insert into site_config (key, value) values
+  ('site', '{"currency": "LKR", "currencySymbol": "Rs.", "packageMinQty": 2, "contactEmail": "godzillagraphic7323@gmail.com", "contactPhone": "+94 77 423 2772", "whatsapp": "https://wa.link/4urkaw", "storeOpen": true, "usdRate": 305, "pagesVisible": {"index": true, "agency": true, "services": true, "store": true, "portfolio": false, "process": true, "contact": true}}'::jsonb)
 on conflict (key) do update set value = excluded.value, updated_at = now();
+-- The portfolio page starts hidden: switch it on in the admin panel (Pages tab).
+
 
 
 -- ============ portfolio seed ============
@@ -50,13 +56,6 @@ insert into testimonials (quote, author, role, rating, sort) values
   ('Fast, precise and genuinely creative. The campaign set paid for itself on the first weekend.', 'Mohamed Rizvi', 'Marketing Lead, ColoMoto', 5, 1),
   ('Our catalog went from zero to 150 products, properly tagged and ready to sell. Zero friction.', 'Sanduni Fernando', 'Owner, LankaFe', 5, 2);
 
--- ============ site config extras ============
--- Page visibility toggles and the USD fallback currency live in the
--- 'site' config row. Defaults (all pages visible) are applied by the API
--- when the keys are missing, so this update is optional but recommended.
-update site_config set value = value || '{"pagesVisible": {"index": true, "agency": true, "services": true, "store": true, "portfolio": false, "process": true, "contact": true}, "usdRate": 305}'::jsonb
-where key = 'site';
--- portfolio starts hidden: enable it from admin.html → Pages tab when ready.
 
 
 -- ============ services seed (the six cards from the original /services page) ============
